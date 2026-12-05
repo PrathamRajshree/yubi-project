@@ -5,7 +5,10 @@
 .mypy_cache
 .ruff_cache
 .hypothesis
-node_modules
+**/node_modules
+**/dist
+bench/results.json
+bench/RESULTS.md
 out
 *.pdf
 .env

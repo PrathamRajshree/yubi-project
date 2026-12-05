@@ -7,7 +7,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 DEV := $(COMPOSE) --profile dev run --rm test
 
-.PHONY: help build run test lint fmt lock down clean
+.PHONY: help build run serve attack bench test lint fmt lock down clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -15,9 +15,26 @@ help: ## list targets
 build: ## build the runtime and dev images
 	$(COMPOSE) --profile dev build
 
-run: ## build and run end to end on the sample data
+run: ## build and run end to end on the sample data (50 clients x 24 months), timed
+	@start=$$(date +%s); rc=0; \
+	$(COMPOSE) build app && $(COMPOSE) run --rm app run || rc=$$?; \
+	echo "make run total wall time (build + db start + simulation + verify): $$(( $$(date +%s) - start ))s"; \
+	exit $$rc
+
+serve: ## run once, then serve the API and dashboard on http://127.0.0.1:8000
 	$(COMPOSE) build app
-	$(COMPOSE) run --rm app run
+	$(COMPOSE) run --rm app run --label demo
+	$(COMPOSE) run --rm --service-ports app serve
+
+attack: ## full run with the hostile random allocator replacing the optimiser
+	$(COMPOSE) build app
+	$(COMPOSE) run --rm app run --allocator rogue --label attack
+
+bench: ## benchmarks -> bench/results.json and bench/RESULTS.md (takes several minutes)
+	$(COMPOSE) build app
+	mkdir -p bench
+	$(COMPOSE) run --rm --user "$$(id -u):$$(id -g)" -e GIT_SHA="$$(git rev-parse --short HEAD)" \
+		-v "$(CURDIR)/bench:/app/bench" app bench --out /app/bench
 
 test: ## run the test suite against a real PostgreSQL
 	$(COMPOSE) --profile dev build test

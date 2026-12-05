@@ -3,6 +3,7 @@ simulation) and the kill switch. No endpoint writes holdings or cash directly.""
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -24,7 +25,7 @@ from portfoguard.orchestrator.loop import DEFAULT_COSTS
 from portfoguard.orchestrator.report import client_metrics
 from portfoguard.verify.verifier import verify_run
 
-STATIC = Path(__file__).resolve().parent / "static"
+STATIC = Path(os.environ.get("PORTFOGUARD_STATIC", "/app/static"))
 
 
 class LineIn(BaseModel):
