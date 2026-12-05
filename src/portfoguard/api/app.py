@@ -304,7 +304,9 @@ def create_app(url: str, data_dir: Path | None = None) -> FastAPI:
             mandates = (*prev.mandates, m) if prev else (m,)
             clients[row["client_id"]] = Client(row["client_id"], "", Decimal(1), mandates)
         with db() as conn:
-            return verify_run(conn, run_id, market, clients, uni.instruments).as_dict()
+            return verify_run(
+                conn, run_id, market, clients, uni.instruments, int(r["periods"])
+            ).as_dict()
 
     stress_lock = threading.Lock()
 

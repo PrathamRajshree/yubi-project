@@ -28,7 +28,7 @@ from portfoguard.agents.allocation import (
 )
 from portfoguard.agents.market import build_snapshot
 from portfoguard.agents.rogue import rogue_basket
-from portfoguard.compliance.exposure import excess, nav, violations
+from portfoguard.compliance.exposure import excess, nav, unsuitable_reason, violations
 from portfoguard.db.conn import connect, ensure_schema
 from portfoguard.domain.canonical import canonical, det_uuid, sha256
 from portfoguard.domain.money import money
@@ -97,6 +97,7 @@ class ClientTally:
     cure_baskets: int = 0
     solver_fallbacks: int = 0
     rejections_by_rule: dict[str, int] = field(default_factory=dict)
+    passive_by_cause: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -125,6 +126,11 @@ def _client_period(
             [(rid, client.id, p, f"{k[0]}:{k[1]}", v) for k, v in sorted(pre_v.items())],
         )
     tally.passive += len(pre_v)
+    for kind, subj in sorted(pre_v):
+        # SUIT events name the rule that made the holding unsuitable (e.g. horizon ageing).
+        why = unsuitable_reason(w.instruments[subj], mandate, p) if kind == "SUIT" else None
+        key = f"{kind}:{why}" if why else kind
+        tally.passive_by_cause[key] = tally.passive_by_cause.get(key, 0) + 1
 
     def submit(lines: Sequence[Any], purpose: str) -> bool:
         res = submit_basket(
@@ -406,7 +412,9 @@ def _run(
             extra.close()
     timings["loop_s"] = time.perf_counter() - t_loop
     t_v = time.perf_counter()
-    ver = verify_run(conn, w.run_id, w.data, {c.id: c for c in w.clients}, w.instruments)
+    ver = verify_run(
+        conn, w.run_id, w.data, {c.id: c for c in w.clients}, w.instruments, cfg.periods
+    )
     timings["verify_s"] = time.perf_counter() - t_v
     h = run_hash(conn, w.run_id)
     from portfoguard.orchestrator.report import build_report
@@ -425,9 +433,12 @@ def _run(
 
 def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:
     rules: dict[str, int] = {}
+    causes: dict[str, int] = {}
     for t in tallies.values():
         for k, v in t.rejections_by_rule.items():
             rules[k] = rules.get(k, 0) + v
+        for k, v in t.passive_by_cause.items():
+            causes[k] = causes.get(k, 0) + v
     return {
         "baskets": sum(t.baskets for t in tallies.values()),
         "approved": sum(t.approved for t in tallies.values()),
@@ -437,4 +448,5 @@ def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:
         "passive_drift_events": sum(t.passive for t in tallies.values()),
         "uncured_breaches": sum(t.uncured for t in tallies.values()),
         "rejections_by_rule": dict(sorted(rules.items())),
+        "passive_by_cause": dict(sorted(causes.items())),
     }

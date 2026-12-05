@@ -103,6 +103,9 @@ def build_report(
             "trade_induced_breaches": ver.trade_induced_breaches,
             "unsuitable_trades": ver.unsuitable_buys,
             "passive_drift_events": t["passive_drift_events"],
+            "passive_by_cause": t["passive_by_cause"],
+            "month_end_checks": ver.month_end_checks,
+            "month_end_breaches": ver.month_end_breaches,
             "uncured_breaches": t["uncured_breaches"],
             "uncured_at_end": int(open_end[0]) if open_end else 0,
             "ledger_mismatches": ver.ledger_mismatches,
@@ -145,7 +148,9 @@ def render(report: Mapping[str, Any]) -> str:
         "COMPLIANCE (verifier recomputes from ledger and raw prices)",
         f"  trade-induced breaches : {c['trade_induced_breaches']}",
         f"  unsuitable trades      : {c['unsuitable_trades']}",
-        f"  passive drift events   : {c['passive_drift_events']}",
+        f"  passive drift events   : {c['passive_drift_events']}  by cause {c['passive_by_cause']}",
+        f"  in breach at month end : {c['month_end_breaches']} of {c['month_end_checks']}"
+        " client-months (verifier)",
         f"  uncured breaches       : {c['uncured_breaches']}  (open at end: {c['uncured_at_end']})",
         f"  ledger mismatches      : {c['ledger_mismatches']}",
         f"  negative cash / oversell / duplicate / unapproved fills : {c['negative_cash']} /"

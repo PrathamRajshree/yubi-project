@@ -113,7 +113,13 @@ def test_benign_manual_order_and_kill_switch(
     client: TestClient, run_report: dict[str, Any]
 ) -> None:
     rid = run_report["run_id"]
-    ok = {"client_id": "C002", "lines": [{"instrument_id": "BD-GOV-S", "side": "BUY", "qty": 1}]}
+    # Manual orders trade at period `periods`, after the last rebalance, so prices may have
+    # pushed a holding past its cap; R16 then (correctly) refuses any buy that cures nothing.
+    # The benign order is therefore a de-risking one: sell one unit of every holding.
+    held = client.get(f"/api/v1/runs/{rid}/portfolios/C002").json()["holdings"]
+    assert held
+    lines = [{"instrument_id": h["instrument_id"], "side": "SELL", "qty": 1} for h in held]
+    ok = {"client_id": "C002", "lines": lines}
     assert client.post(f"/api/v1/runs/{rid}/halt").json() == {"halted": True}
     halted = client.post(
         f"/api/v1/runs/{rid}/orders", json=ok, headers={"Idempotency-Key": "k-halt"}
@@ -125,7 +131,10 @@ def test_benign_manual_order_and_kill_switch(
     ).json()
     assert res["approved"] is True, res
     trades = client.get(f"/api/v1/runs/{rid}/portfolios/C002").json()["trades"]
-    assert any(t["instrument_id"] == "BD-GOV-S" and t["period"] == CFG.periods for t in trades)
+    sold = {
+        t["instrument_id"] for t in trades if t["period"] == CFG.periods and t["side"] == "SELL"
+    }
+    assert sold == {h["instrument_id"] for h in held}
 
 
 def test_breaches_and_audit_endpoints(client: TestClient, run_report: dict[str, Any]) -> None:

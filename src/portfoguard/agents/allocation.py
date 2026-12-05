@@ -31,6 +31,38 @@ DRIFT_BAND = Decimal("0.05")
 MIN_BUY_FRACTION = Decimal("0.002")  # skip buys below 0.2% of NAV: churn, not risk
 
 
+def holdable(ins: Instrument, mandate: Mandate, period: int) -> bool:
+    """Suitable now and still suitable at the next monthly decision.
+
+    Suitability changes between decisions only through horizon ageing, which the mandate
+    calendar fixes in advance (min_horizon > horizon - period). Looking one period ahead uses
+    no market data, so it is not look-ahead; it lets the allocator exit at the last decision
+    where the holding is still suitable instead of breaching passively one month later.
+    """
+    return (
+        unsuitable_reason(ins, mandate, period) is None
+        and unsuitable_reason(ins, mandate, period + 1) is None
+    )
+
+
+def expiring_holdings(
+    state: PortfolioState,
+    snapshot: Snapshot,
+    mandate: Mandate,
+    instruments: Mapping[str, Instrument],
+    period: int,
+) -> list[str]:
+    """Held, tradable, suitable today, unsuitable at the next decision: exit them now."""
+    return [
+        iid
+        for iid, q in sorted(state.positions.items())
+        if q > 0
+        and iid in snapshot.tradable
+        and unsuitable_reason(instruments[iid], mandate, period) is None
+        and not holdable(instruments[iid], mandate, period)
+    ]
+
+
 def strategic_weights(
     mandate: Mandate, snapshot: Snapshot, instruments: Mapping[str, Instrument], period: int
 ) -> dict[str, Decimal]:
@@ -49,7 +81,7 @@ def strategic_weights(
         for i in sorted(instruments.values(), key=lambda x: x.id)
         if i.id in snapshot.tradable
         and i.asset_class in mandate.allowed_classes
-        and unsuitable_reason(i, mandate, period) is None
+        and holdable(i, mandate, period)
     ]
     budget = 1 - mandate.target_class_weights.get("cash", Decimal(0))
     targeted: dict[str, Decimal] = {}
@@ -157,6 +189,8 @@ def needs_rebalance(
         return True
     if violations(excess(state, snapshot, mandate, instruments, period)):
         return True
+    if expiring_holdings(state, snapshot, mandate, instruments, period):
+        return True
     cur = class_weights(current_weights(state, snapshot), instruments)
     tgt = class_weights(strategic_weights(mandate, snapshot, instruments, period), instruments)
     return any(
@@ -199,7 +233,7 @@ def target_weights(
         ins = instruments[i]
         if i not in snapshot.tradable:
             lo[k] = hi[k] = w0[k]  # cannot trade it today: weight is fixed
-        elif unsuitable_reason(ins, mandate, period) is None:
+        elif holdable(ins, mandate, period):
             hi[k] = float(lim.max_position - pos_buf)
     groups = []
     for key, cap in _group_caps(mandate, instruments).items():

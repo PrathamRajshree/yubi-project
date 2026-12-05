@@ -49,6 +49,32 @@ def test_i9_full_run_50_clients_24_months_reconciles(base_report: dict[str, Any]
     assert base_report["portfolio_median"]["invested_ratio"] > 0.5
 
 
+def test_month_end_breaches_are_measured_by_the_verifier(base_report: dict[str, Any]) -> None:
+    """Strict reading of "zero breaches": no portfolio is outside its mandate after the
+    month's trading. Computed by the verifier from the ledger, not by the orchestrator."""
+    c = base_report["compliance"]
+    assert c["month_end_checks"] == 50 * 24
+    assert c["month_end_breaches"] == 0, c["verifier_issues"]
+    causes = c["passive_by_cause"]
+    assert sum(causes.values()) == c["passive_drift_events"]
+    # Horizon ageing is known from the mandate calendar, so it is exited in advance.
+    assert causes.get("SUIT:R08_HORIZON", 0) == 0, causes
+
+
+def test_month_end_breaches_detect_a_disabled_rule() -> None:
+    disabled = frozenset(
+        {
+            "R09_POSITION_LIMIT",
+            "R10_SECTOR_LIMIT",
+            "R06_BANNED_SECTOR",
+            "R07_RISK_RATING",
+            "R19_UNSUITABLE_HOLDING",
+        }
+    )
+    report = run_simulation(replace(BASE, allocator="rogue", periods=12, disabled_rules=disabled))
+    assert report["compliance"]["month_end_breaches"] > 0
+
+
 def test_i11_same_seed_same_hash_shuffled_and_parallel(base_report: dict[str, Any]) -> None:
     again = run_simulation(BASE)
     shuffled = run_simulation(replace(BASE, client_order="shuffled"))

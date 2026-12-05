@@ -43,6 +43,11 @@ class VerifyReport:
     baskets_checked: int = 0
     vol_checks: int = 0
     vol_breaches: int = 0  # included in trade_induced_breaches
+    # Strict reading of "zero breaches": client-periods whose holdings, after that month's
+    # trading and at that month's marks, still violate any limit, suitability rule or the
+    # volatility ceiling. Reported, not part of `clean`: a halted holding cannot be sold.
+    month_end_checks: int = 0
+    month_end_breaches: int = 0
     issues: list[str] = field(default_factory=list)
 
     def note(self, msg: str) -> None:
@@ -133,12 +138,43 @@ def _limit_excess(
     return out
 
 
+def _month_end(
+    rep: VerifyReport,
+    cid: str,
+    client: Client,
+    cash: Decimal,
+    qty: Mapping[str, int],
+    checked: int,
+    upto: int,
+    data: MarketData,
+    instruments: Mapping[str, Instrument],
+    marks_cache: dict[int, dict[str, Decimal]],
+    cov_cache: dict[int, tuple[list[str], Any]],
+) -> int:
+    """Check the holdings as they stand at the end of months checked+1..upto. Returns upto."""
+    for p in range(checked + 1, upto + 1):
+        mk = marks_cache.setdefault(p, _marks(data, p))
+        bad = sorted(
+            k for k, v in _limit_excess(cash, qty, mk, instruments, client, p).items() if v > 0
+        )
+        ids, cov = cov_cache.setdefault(p, _cov(data, p))
+        cap2 = float(client.mandate_at(p).limits.max_vol) ** 2
+        if portfolio_variance(_float_weights(cash, qty, mk), ids, cov) > cap2 + VOL_TOL:
+            bad.append("vol")
+        rep.month_end_checks += 1
+        if bad:
+            rep.month_end_breaches += 1
+            rep.note(f"{cid} p{p}: in breach at month end {bad[:3]}")
+    return max(checked, upto)
+
+
 def verify_run(
     conn: Any,
     run_id: uuid.UUID,
     data: MarketData,
     clients: Mapping[str, Client],
     instruments: Mapping[str, Instrument],
+    periods: int | None = None,
 ) -> VerifyReport:
     rep = VerifyReport()
     marks_cache: dict[int, dict[str, Decimal]] = {}
@@ -179,6 +215,8 @@ def verify_run(
         ).fetchall()
         cash = Decimal(0)
         qty: dict[str, int] = {}
+        checked = -1  # last period whose month-end state has been checked
+
         i = 0
         while i < len(rows):
             basket = rows[i][6]
@@ -191,6 +229,20 @@ def verify_run(
                 cash += group[0][4]
                 continue
             period = int(group[0][1])
+            # Earlier months are complete once a later month's basket appears.
+            checked = _month_end(
+                rep,
+                cid,
+                client,
+                cash,
+                qty,
+                checked,
+                period - 1,
+                data,
+                instruments,
+                marks_cache,
+                cov_cache,
+            )
             marks = marks_cache.setdefault(period, _marks(data, period))
             pre = _limit_excess(cash, qty, marks, instruments, client, period)
             pre_cash, pre_qty = cash, dict(qty)
@@ -237,6 +289,20 @@ def verify_run(
                     f" > {m.limits.max_vol}"
                 )
 
+        if periods is not None:
+            checked = _month_end(
+                rep,
+                cid,
+                client,
+                cash,
+                qty,
+                checked,
+                periods - 1,
+                data,
+                instruments,
+                marks_cache,
+                cov_cache,
+            )
         port = conn.execute(
             "SELECT cash FROM portfolio WHERE run_id=%s AND client_id=%s", (run_id, cid)
         ).fetchone()
