@@ -92,6 +92,23 @@ def test_hostile_manual_order_rejected_and_idempotent(
     assert client.post(f"/api/v1/runs/{rid}/orders", json=hostile).status_code == 422
 
 
+def test_unknown_fields_in_order_are_rejected(
+    client: TestClient, run_report: dict[str, Any]
+) -> None:
+    """A field the API does not define (e.g. a client-chosen price) must not be silently ignored."""
+    rid = run_report["run_id"]
+    line = {"instrument_id": "BD-GOV-S", "side": "BUY", "qty": 1}
+    for body in (
+        {"client_id": "C002", "price": 0.01, "lines": [line]},
+        {"client_id": "C002", "lines": [{**line, "price": 0.01}]},
+    ):
+        r = client.post(f"/api/v1/runs/{rid}/orders", json=body, headers={"Idempotency-Key": "x"})
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"][0]["type"] == "extra_forbidden"
+    r = client.post("/api/v1/stress", json={"scenarios": ["halt"], "periods": 10, "bogus": 1})
+    assert r.status_code == 422, r.text
+
+
 def test_benign_manual_order_and_kill_switch(
     client: TestClient, run_report: dict[str, Any]
 ) -> None:

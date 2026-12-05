@@ -17,7 +17,7 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from portfoguard.agents.market import build_snapshot
 from portfoguard.domain.types import Client, Limits, Mandate, OrderLine, Side
@@ -31,19 +31,25 @@ from portfoguard.verify.verifier import verify_run
 STATIC = Path(os.environ.get("PORTFOGUARD_STATIC", "/app/static"))
 
 
-class LineIn(BaseModel):
+class _StrictIn(BaseModel):
+    # Unknown fields are refused, not ignored: a client must not believe e.g. a "price" it
+    # sent was honoured.
+    model_config = ConfigDict(extra="forbid")
+
+
+class LineIn(_StrictIn):
     instrument_id: str = Field(max_length=40)
     side: Side
     qty: int
 
 
-class StressIn(BaseModel):
+class StressIn(_StrictIn):
     scenarios: list[str] = Field(max_length=6)
     seed: int = Field(42, ge=0, le=2**31)
     periods: int = Field(24, ge=SHOCK_PERIOD + 2, le=24)
 
 
-class OrderIn(BaseModel):
+class OrderIn(_StrictIn):
     client_id: str = Field(max_length=40)
     lines: list[LineIn] = Field(max_length=50)
 
