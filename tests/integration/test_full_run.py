@@ -59,7 +59,9 @@ def test_i11_same_seed_same_hash_shuffled_and_parallel(base_report: dict[str, An
 
 
 def test_i11_different_seed_different_hash(base_report: dict[str, Any]) -> None:
-    other = run_simulation(replace(BASE, seed=7, periods=6))
+    # Only the seed changes: a different period count would change the hash on its own.
+    other = run_simulation(replace(BASE, seed=7))
+    assert other["config"] == {**base_report["config"], "seed": 7}
     assert other["run_hash"] != base_report["run_hash"]
     _assert_invariants(other)
 
@@ -184,3 +186,4 @@ def test_csv_prices_input_and_bad_rows(tmp_path: Path) -> None:
     (tmp_path / "p.csv").write_text("\n".join(rows))
     report = run_simulation(replace(BASE, prices=tmp_path / "p.csv", periods=6))
     _assert_invariants(report)
+
