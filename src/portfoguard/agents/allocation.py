@@ -10,6 +10,7 @@ import numpy as np
 
 from portfoguard.compliance.exposure import excess, nav, unsuitable_reason, violations
 from portfoguard.domain.basket import apply_fills, plan_fills
+from portfoguard.domain.messages import Revision
 from portfoguard.domain.money import floor_units
 from portfoguard.domain.types import (
     CostModel,
@@ -207,11 +208,15 @@ def target_weights(
     period: int,
     buffers: bool = True,
     strategic: Mapping[str, Decimal] | None = None,
+    rev: Revision | None = None,
 ) -> dict[str, Decimal] | None:
     """Optimiser target, or None if it fails (caller falls back to a cure or holds).
 
     `buffers=False` is for the idle-cash diagnosis only: it measures what the buffers cost.
+    `rev` is a revision requested by risk or compliance: a lower volatility target, frozen
+    instruments (weight may not rise) and a partial step from current weights.
     """
+    rev = rev or Revision()
     pos_buf, grp_buf = (POS_BUFFER, GROUP_BUFFER) if buffers else (Decimal(0), Decimal(0))
     vol_buf, reserve = (VOL_BUFFER, CASH_RESERVE) if buffers else (Decimal(1), Decimal(0))
     ids = list(snapshot.cov_ids)
@@ -235,16 +240,24 @@ def target_weights(
             lo[k] = hi[k] = w0[k]  # cannot trade it today: weight is fixed
         elif holdable(ins, mandate, period):
             hi[k] = float(lim.max_position - pos_buf)
+            if i in rev.freeze:
+                hi[k] = min(hi[k], w0[k])
     groups = []
     for key, cap in _group_caps(mandate, instruments).items():
         members = np.array([idx[i] for i in ids if _in_group(instruments[i], key)], dtype=np.intp)
         if members.size:
             groups.append((members, float(cap - grp_buf)))
     cov = np.array([[float(x) for x in row] for row in snapshot.cov])
-    prob = Problem(s, w0, cov, lo, hi, float(1 - reserve), groups, float(lim.max_vol * vol_buf))
+    vol_cap = float(lim.max_vol * vol_buf * rev.vol_scale)
+    prob = Problem(s, w0, cov, lo, hi, float(1 - reserve), groups, vol_cap)
     w = solve(prob)
     if w is None:
         return None
+    if rev.step != 1:
+        # Partial step: a convex combination of two feasible points stays feasible for the
+        # linear caps; the volatility of the blend is at most the larger of the two.
+        f = float(rev.step)
+        w = w0 + f * (w - w0)
     return {
         i: Decimal(repr(float(w[idx[i]]))).quantize(Decimal("0.000001"))
         for i in ids

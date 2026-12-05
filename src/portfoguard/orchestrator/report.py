@@ -131,6 +131,7 @@ def build_report(
             )
         },
         "monitoring": _monitoring(conn, run_id, cfg, tallies),
+        "agents": t["agents"],
         "portfolio_median": {k: _median(v) for k, v in sorted(col.items()) if k != "final_nav"},
         "run_hash": run_hash,
     }
@@ -192,6 +193,7 @@ def render(report: Mapping[str, Any]) -> str:
         f"  vol ceiling re-checked : {c['vol_ceiling_checks']} baskets,"
         f" {c['vol_ceiling_breaches']} trade-induced",
         f"  verifier clean         : {c['verifier_clean']}",
+        f"AGENTS  {report['agents']}",
         "DAILY MONITOR (between monthly decisions)",
         f"  {report['monitoring']}",
         "ACTIVITY",

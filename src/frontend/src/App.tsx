@@ -212,6 +212,27 @@ function Client({ runId, cid }: { runId: string; cid: string }) {
         </table>
       </section>
       <section>
+        <h2>Agent exchange</h2>
+        <p>
+          Allocation proposes, risk reviews (and may challenge), allocation revises at most twice,
+          compliance has the final veto. Daily-monitor breaches appear on non-decision days.
+        </p>
+        <table>
+          <thead><tr><th className="n">period</th><th className="n">day</th><th>agent</th><th>message</th><th>content</th></tr></thead>
+          <tbody>
+            {(p.agent_messages ?? []).map((m: Json, i: number) => (
+              <tr key={i}>
+                <td className="n">{m.period}</td><td className="n">{m.day}</td><td>{m.agent}</td>
+                <td className={m.kind === "verdict" ? (m.body.approved ? "ok" : "err") : m.body.accepted === false ? "err" : ""}>
+                  {m.kind}
+                </td>
+                <td><code>{summarise(m)}</code></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section>
         <h2>Trades</h2>
         <table>
           <thead><tr><th className="n">period</th><th>instrument</th><th>side</th><th className="n">qty</th><th className="n">price</th><th className="n">cost</th></tr></thead>
@@ -227,6 +248,22 @@ function Client({ runId, cid }: { runId: string; cid: string }) {
       </section>
     </>
   );
+}
+
+// One line per agent message: what was proposed, objected to or decided.
+function summarise(m: Json): string {
+  const b = m.body;
+  const lines = (ls: Json[] | undefined) => (ls ?? []).map((l: Json[]) => `${l[1]} ${l[2]} ${l[0]}`).join(", ");
+  if (m.kind === "proposal") {
+    const r = b.revision ?? {};
+    return `#${b.attempt}: ${lines(b.lines) || "nothing"}  (vol x${r.vol_scale ?? 1}, step ${r.step ?? 1}${r.freeze?.length ? `, frozen ${r.freeze.join(" ")}` : ""})`;
+  }
+  if (m.kind === "review")
+    return b.accepted ? `#${b.attempt}: accepted` : `#${b.attempt}: ${b.objections.map((o: Json) => `${o.code} ${o.subject}`).join("; ")}`;
+  if (m.kind === "verdict") return b.approved ? "approved" : `rejected: ${b.failed_codes.join(", ")}`;
+  if (m.kind === "cure") return `sell-only: ${lines(b.lines)}`;
+  if (m.kind === "breach") return Object.keys(b).join(", ");
+  return b.reason ?? JSON.stringify(b);
 }
 
 function Compliance({ runId }: { runId: string }) {

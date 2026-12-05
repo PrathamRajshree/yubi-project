@@ -81,6 +81,20 @@ CREATE INDEX IF NOT EXISTS basket_client ON basket (run_id, client_id, period);
 -- monitor, days in between. The verifier values each basket at this day's prices.
 ALTER TABLE basket ADD COLUMN IF NOT EXISTS day int;
 
+-- What each agent said in a decision, in order (client_id '*' for the market agent).
+-- An explanation log: the compliance decision itself stays in compliance_decision.
+CREATE TABLE IF NOT EXISTS agent_message (
+    run_id     uuid NOT NULL REFERENCES run(id),
+    client_id  text NOT NULL,
+    period     int NOT NULL,
+    day        int NOT NULL,
+    seq        int NOT NULL,
+    agent      text NOT NULL CHECK (agent IN ('market','risk','allocation','compliance')),
+    kind       text NOT NULL,
+    body       jsonb NOT NULL,
+    PRIMARY KEY (run_id, client_id, period, day, seq)
+);
+
 CREATE TABLE IF NOT EXISTS order_line (
     id             uuid PRIMARY KEY,
     basket_id      uuid NOT NULL REFERENCES basket(id),

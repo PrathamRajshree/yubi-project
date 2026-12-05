@@ -224,6 +224,12 @@ def create_app(url: str, data_dir: Path | None = None) -> FastAPI:
                 run_id,
                 client_id,
             ),
+            "agent_messages": q(
+                "SELECT period, day, seq, agent, kind, body FROM agent_message WHERE"
+                " run_id=%s AND client_id=%s ORDER BY period, day, seq",
+                run_id,
+                client_id,
+            ),
             "trades": q(
                 "SELECT b.period, ol.instrument_id, ol.side, f.qty, f.price, f.notional,"
                 " f.cost FROM fill f JOIN order_line ol ON ol.id=f.order_line_id JOIN"

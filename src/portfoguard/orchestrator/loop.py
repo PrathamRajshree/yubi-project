@@ -28,10 +28,12 @@ from portfoguard.agents.allocation import (
     target_weights,
 )
 from portfoguard.agents.market import build_day_snapshot, build_snapshot, decision_day
+from portfoguard.agents.risk import review_basket
 from portfoguard.agents.rogue import rogue_basket
 from portfoguard.compliance.exposure import excess, nav, unsuitable_reason, violations
 from portfoguard.db.conn import connect, ensure_schema
 from portfoguard.domain.canonical import canonical, det_uuid, sha256
+from portfoguard.domain.messages import MessageLog, Proposal, Revision, Verdict
 from portfoguard.domain.money import money
 from portfoguard.domain.types import Client, CostModel, Instrument, Snapshot
 from portfoguard.execution.engine import Conn, deposit, load_state, submit_basket
@@ -44,6 +46,7 @@ from portfoguard.market.loader import (
     load_universe,
 )
 from portfoguard.orchestrator import scenarios
+from portfoguard.orchestrator.negotiation import negotiate
 from portfoguard.verify.verifier import verify_run
 
 DEFAULT_COSTS = CostModel(Decimal("3"), Decimal("5"), Decimal("0"))
@@ -101,6 +104,9 @@ class ClientTally:
     solver_fallbacks: int = 0
     rejections_by_rule: dict[str, int] = field(default_factory=dict)
     passive_by_cause: dict[str, int] = field(default_factory=dict)
+    outcomes: dict[str, int] = field(default_factory=dict)  # negotiation results
+    risk_objections: int = 0
+    revisions: int = 0
     # Daily monitor
     mon_checked: int = 0
     mon_detections: int = 0  # client-days in breach before any cure that day
@@ -142,7 +148,9 @@ def _client_period(
         key = f"{kind}:{why}" if why else kind
         tally.passive_by_cause[key] = tally.passive_by_cause.get(key, 0) + 1
 
-    def submit(lines: Sequence[Any], purpose: str) -> bool:
+    log = MessageLog()
+
+    def submit(lines: Sequence[Any], purpose: str) -> Any:
         res = submit_basket(
             conn,
             run_id=rid,
@@ -163,7 +171,8 @@ def _client_period(
             tally.rejected += 1
             for c in res.failed_codes:
                 tally.rejections_by_rule[c] = tally.rejections_by_rule.get(c, 0) + 1
-        return res.approved
+        log.record("compliance", "verdict", Verdict(0, res.approved, tuple(res.failed_codes)))
+        return res
 
     if w.cfg.allocator == "rogue":
         submit(rogue_basket(w.cfg.seed, idx, p, sorted(w.instruments), state), "rogue")
@@ -171,18 +180,42 @@ def _client_period(
         changed = p > 0 and client.mandate_at(p - 1).version != mandate.version
         approved = False
         if needs_rebalance(state, snap, mandate, w.instruments, p, changed):
-            target = target_weights(state, snap, mandate, w.instruments, p)
-            if target is None:
-                tally.solver_fallbacks += 1  # hold this period (cure below if in breach)
-            else:
+
+            def propose(attempt: int, rev: Revision) -> Proposal | None:
+                target = target_weights(state, snap, mandate, w.instruments, p, rev=rev)
+                if target is None:
+                    tally.solver_fallbacks += 1
+                    return None
                 lines = size_basket(state, target, snap, DEFAULT_COSTS)
-                approved = bool(lines) and submit(lines, "rebalance")
+                return Proposal(attempt, tuple(lines), rev, "rebalance to optimiser target")
+
+            def review(prop: Proposal) -> Any:
+                rv = review_basket(
+                    state, prop.lines, snap, mandate, w.instruments, p, DEFAULT_COSTS, prop.attempt
+                )
+                tally.risk_objections += len(rv.objections)
+                return rv
+
+            def comply(prop: Proposal) -> Verdict:
+                purpose = "rebalance" if prop.attempt == 1 else f"rebalance#{prop.attempt}"
+                res = submit(list(prop.lines), purpose)
+                log.rows.pop()  # submit() logged a generic verdict; negotiate logs this one
+                return Verdict(prop.attempt, res.approved, tuple(res.failed_codes))
+
+            out = negotiate(propose, review, comply, log.record)
+            tally.revisions += out.attempts - 1
+            tally.outcomes[out.final] = tally.outcomes.get(out.final, 0) + 1
+            approved = out.approved
+        else:
+            log.record("allocation", "hold", {"reason": "within drift band, no breach"})
         expiring = expiring_holdings(state, snap, mandate, w.instruments, p)
         if (pre_v or expiring) and not approved:
             lines = cure_basket(state, snap, mandate, w.instruments, p)
             if lines:
                 tally.cure_baskets += 1
+                log.record("allocation", "cure", {"lines": lines, "expiring": expiring})
                 submit(lines, "cure")
+    _save_messages(conn, w.run_id, client.id, p, snap.day, log)
 
     post = load_state(conn, rid, client.id)
     post_v = violations(excess(post, snap, mandate, w.instruments, p))
@@ -194,6 +227,22 @@ def _client_period(
             [(rid, client.id, p, f"{k[0]}:{k[1]}", v) for k, v in sorted(open_v.items())],
         )
     tally.uncured += len(open_v)
+
+
+def _save_messages(
+    conn: Conn, run_id: uuid.UUID, client_id: str, period: int, day: int, log: MessageLog
+) -> None:
+    if not log.rows:
+        return
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO agent_message (run_id, client_id, period, day, seq, agent, kind, body)"
+            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+            [
+                (run_id, client_id, period, day, n, agent, kind, canonical(body))
+                for n, (agent, kind, body) in enumerate(log.rows)
+            ],
+        )
 
 
 def _monitor_client(
@@ -218,11 +267,14 @@ def _monitor_client(
         v = violations(excess(state, snap, mandate, w.instruments, period))
         if v:
             tally.mon_detections += 1
+            log = MessageLog()
+            log.record("risk", "breach", {f"{k[0]}:{k[1]}": x for k, x in v.items()})
             if tally.open_since is None:
                 tally.open_since = snap.day
             lines = cure_basket(state, snap, mandate, w.instruments, period)
             if lines:
                 tally.mon_cures += 1
+                log.record("allocation", "cure", {"lines": lines})
                 res = submit_basket(
                     conn,
                     run_id=w.run_id,
@@ -237,6 +289,7 @@ def _monitor_client(
                     disabled_rules=w.cfg.disabled_rules,
                 )
                 tally.baskets += 1
+                log.record("compliance", "verdict", Verdict(0, res.approved, res.failed_codes))
                 if res.approved:
                     tally.approved += 1
                     tally.mon_cures_approved += 1
@@ -246,6 +299,7 @@ def _monitor_client(
                     tally.rejected += 1
                     for c in res.failed_codes:
                         tally.rejections_by_rule[c] = tally.rejections_by_rule.get(c, 0) + 1
+            _save_messages(conn, w.run_id, client.id, period, snap.day, log)
         if not v and tally.open_since is not None:
             tally.days_to_cure.append(snap.day - tally.open_since)
             tally.open_since = None
@@ -456,6 +510,18 @@ def _run(
         for p in range(cfg.periods):
             conn.execute("UPDATE run SET current_period=%s WHERE id=%s", (p, w.run_id))
             snap = build_snapshot(w.data, p, w.spread.get(p, Decimal(1)))
+            market = MessageLog()
+            market.record(
+                "market",
+                "snapshot",
+                {
+                    "day": snap.day,
+                    "priced": len(snap.marks),
+                    "untradable": sorted(set(snap.marks) - snap.tradable),
+                    "spread_multiplier": snap.spread_multiplier,
+                },
+            )
+            _save_messages(conn, w.run_id, "*", p, snap.day, market)
             for _, c in order:
                 _valuations(conn, w, c, snap, bench, prev)
             chunks = [order[k::workers] for k in range(workers)]
@@ -520,7 +586,10 @@ def _run(
 def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:
     rules: dict[str, int] = {}
     causes: dict[str, int] = {}
+    outcomes: dict[str, int] = {}
     for t in tallies.values():
+        for k, v in t.outcomes.items():
+            outcomes[k] = outcomes.get(k, 0) + v
         for k, v in t.rejections_by_rule.items():
             rules[k] = rules.get(k, 0) + v
         for k, v in t.passive_by_cause.items():
@@ -535,4 +604,9 @@ def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:
         "uncured_breaches": sum(t.uncured for t in tallies.values()),
         "rejections_by_rule": dict(sorted(rules.items())),
         "passive_by_cause": dict(sorted(causes.items())),
+        "agents": {
+            "negotiations": dict(sorted(outcomes.items())),
+            "risk_objections": sum(t.risk_objections for t in tallies.values()),
+            "revisions": sum(t.revisions for t in tallies.values()),
+        },
     }

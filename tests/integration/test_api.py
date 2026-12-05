@@ -130,6 +130,9 @@ def test_benign_manual_order_and_kill_switch(
         f"/api/v1/runs/{rid}/orders", json=ok, headers={"Idempotency-Key": "k-ok"}
     ).json()
     assert res["approved"] is True, res
+    view = client.get(f"/api/v1/runs/{rid}/portfolios/C002").json()
+    assert {m["agent"] for m in view["agent_messages"]} <= {"risk", "allocation", "compliance"}
+    assert view["agent_messages"]
     trades = client.get(f"/api/v1/runs/{rid}/portfolios/C002").json()["trades"]
     sold = {
         t["instrument_id"] for t in trades if t["period"] == CFG.periods and t["side"] == "SELL"

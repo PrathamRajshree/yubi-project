@@ -307,3 +307,43 @@ def test_monitoring_report_in_base_run(base_report: dict[str, Any]) -> None:
     assert mon["enabled"] is True
     assert mon["client_days_checked"] == 50 * 24 * 20  # 20 days after each of the 24 decisions
     assert "monitor_s" in base_report["timings"]
+
+
+# ---- Phase 3: agents with typed, logged messages ----
+
+
+def test_agent_exchange_is_logged_and_compliance_has_the_last_word(
+    base_report: dict[str, Any],
+) -> None:
+    from helpers import new_conn
+
+    ag = base_report["agents"]
+    assert sum(ag["negotiations"].values()) > 0
+    with new_conn() as conn:
+        rid = base_report["run_id"]
+        rows = conn.execute(
+            "SELECT client_id, period, day, seq, agent, kind, body FROM agent_message"
+            " WHERE run_id=%s ORDER BY client_id, period, day, seq",
+            (rid,),
+        ).fetchall()
+        row = conn.execute(
+            "SELECT count(*) FROM basket WHERE run_id=%s AND status='approved'"
+            " AND purpose LIKE 'rebalance%%'",
+            (rid,),
+        ).fetchone()
+        assert row is not None
+        approved_rebalances = row[0]
+    assert sum(1 for r in rows if r[4] == "market") == 24
+    assert {r[4] for r in rows} == {"market", "risk", "allocation", "compliance"}
+    approvals = [r for r in rows if r[4] == "compliance" and r[6]["approved"]]
+    assert len(approvals) >= approved_rebalances
+    # Every approved proposal was reviewed by risk first, in the same decision.
+    by_decision: dict[tuple[str, int, int], list[Any]] = {}
+    for r in rows:
+        by_decision.setdefault((r[0], r[1], r[2]), []).append(r)
+    for msgs in by_decision.values():
+        kinds = [(m[4], m[5]) for m in msgs]
+        for k, (agent, kind) in enumerate(kinds):
+            if (agent, kind) == ("compliance", "verdict") and ("allocation", "proposal") in kinds:
+                assert ("risk", "review") in kinds[:k]
+    assert ag["negotiations"].get("approved", 0) == approved_rebalances
