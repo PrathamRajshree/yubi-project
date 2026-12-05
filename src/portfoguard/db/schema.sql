@@ -128,10 +128,11 @@ CREATE TABLE IF NOT EXISTS valuation (
     day        int NOT NULL,
     nav        numeric(18,2) NOT NULL,
     cash       numeric(18,2) NOT NULL,
-    bench_nav  numeric(18,2) NOT NULL,
+    bench_nav  numeric(18,2) NOT NULL,     -- frictionless, rebalanced monthly to strategic s
+    bh_nav     numeric(18,2) NOT NULL,     -- frictionless buy-and-hold of s from period 0
+    bench_traded numeric NOT NULL DEFAULT 0, -- fraction of NAV the rebalanced baseline trades
     PRIMARY KEY (run_id, client_id, period)
 );
-
 CREATE TABLE IF NOT EXISTS breach_event (
     run_id     uuid NOT NULL,
     client_id  text NOT NULL,

@@ -17,10 +17,14 @@ def _r(x: float, nd: int = 4) -> float:
 
 def client_metrics(conn: Conn, run_id: uuid.UUID, rf_annual: float) -> dict[str, dict[str, Any]]:
     rows = conn.execute(
-        "SELECT client_id, period, nav, cash, bench_nav FROM valuation WHERE run_id=%s"
-        " ORDER BY client_id, period",
+        "SELECT client_id, period, nav, cash, bench_nav, bh_nav, bench_traded FROM valuation"
+        " WHERE run_id=%s ORDER BY client_id, period",
         (run_id,),
     ).fetchall()
+    extra: dict[str, list[tuple[float, float]]] = {}
+    for cid, _, _, _, _, bh, bt in rows:
+        extra.setdefault(cid, []).append((float(bh), float(bt)))
+    rows = [r[:5] for r in rows]
     traded = dict(
         conn.execute(
             "SELECT b.client_id, COALESCE(sum(f.notional),0) FROM fill f JOIN order_line ol"
@@ -42,7 +46,21 @@ def client_metrics(conn: Conn, run_id: uuid.UUID, rf_annual: float) -> dict[str,
         # Invested ratio averaged over decision days after the initial deployment.
         inv = [1 - c / n for n, c, _ in s[1:] if n > 0] or [0.0]
         avg_nav = sum(navs) / len(navs)
+        bh = [x[0] for x in extra[cid]]
+        rbh = [bh[k] / bh[k - 1] - 1 for k in range(1, len(bh))]
+        bench_turn = sum(x[1] for x in extra[cid][1:]) * 12 / months
         out[cid] = {
+            # Baselines are frictionless and use the period-0 strategic weights.
+            "bench_ann_vol": _r(stats.annualised_vol(rb)),
+            "bench_sharpe": _r(stats.sharpe(rb, rf_annual), 3),
+            "bench_max_drawdown": _r(stats.max_drawdown(benches)),
+            "bench_annual_turnover": _r(bench_turn),
+            "bh_return": _r(bh[-1] / bh[0] - 1),
+            "bh_ann_vol": _r(stats.annualised_vol(rbh)),
+            "bh_sharpe": _r(stats.sharpe(rbh, rf_annual), 3),
+            "bh_max_drawdown": _r(stats.max_drawdown(bh)),
+            "bh_annual_turnover": 0.0,  # by construction: bought once, never traded
+            "excess_return_vs_bh": _r(navs[-1] / navs[0] - bh[-1] / bh[0]),
             "total_return": _r(navs[-1] / navs[0] - 1),
             "bench_return": _r(benches[-1] / benches[0] - 1),
             "ann_vol": _r(stats.annualised_vol(r)),
@@ -145,6 +163,18 @@ def render(report: Mapping[str, Any]) -> str:
         f"  total return {m.get('total_return')}  bench {m.get('bench_return')}",
         f"  ann vol {m.get('ann_vol')}  sharpe {m.get('sharpe')} (descriptive, 24 points)"
         f"  max DD {m.get('max_drawdown')}  turnover/yr {m.get('annual_turnover')}",
+        "BASELINES (median across clients, frictionless, period-0 strategic weights)",
+        "  metric        portfolio   rebalanced   buy-and-hold",
+        *[
+            f"  {name:<13} {m.get(p)!s:<11} {m.get(rb)!s:<12} {m.get(bh)!s}"
+            for name, p, rb, bh in (
+                ("return", "total_return", "bench_return", "bh_return"),
+                ("ann vol", "ann_vol", "bench_ann_vol", "bh_ann_vol"),
+                ("sharpe", "sharpe", "bench_sharpe", "bh_sharpe"),
+                ("max drawdown", "max_drawdown", "bench_max_drawdown", "bh_max_drawdown"),
+                ("turnover/yr", "annual_turnover", "bench_annual_turnover", "bh_annual_turnover"),
+            )
+        ],
         f"run hash: {report['run_hash']}",
     ]
     if "timings" in report:

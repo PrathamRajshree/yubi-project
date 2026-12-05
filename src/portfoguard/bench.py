@@ -167,6 +167,7 @@ def run_bench(out: Path, reps: int, seeds: int, instruments: Path, clients: Path
             "costs_bps": "commission 3 + half-spread 5, no fixed fee",
             "rf_annual": 0.06,
             "benchmark": "period-0 strategic weights, monthly rebalanced, frictionless",
+            "buy_and_hold": "period-0 strategic weights bought once, never traded, frictionless",
         },
     }
     log: Callable[[str], None] = lambda s: print(s, flush=True)  # noqa: E731
@@ -326,5 +327,28 @@ def render_md(r: dict[str, Any]) -> str:
         "",
         "Sharpe from 24 monthly points is descriptive only (standard error about 0.7).",
         "",
+        f"## Portfolio vs baselines (p50 across {r['multi_seed']['seeds']} seeds of the"
+        " per-run median client)",
+        "",
+        "Baselines are frictionless and hold the period-0 strategic weights: they ignore costs,"
+        " horizon ageing (later-unsuitable holdings) and the volatility ceiling, so they are"
+        " not mandate-compliant portfolios.",
+        "",
+        "| metric | portfolio | rebalanced monthly | buy-and-hold |",
+        "|---|---|---|---|",
+        *[
+            f"| {name} | {ms[p]['p50']} | {ms[rb]['p50']} | {ms[bh]['p50']} |"
+            for name, p, rb, bh in BASELINE_ROWS
+        ],
+        "",
     ]
     return "\n".join(lines)
+
+
+BASELINE_ROWS = (
+    ("total return", "total_return", "bench_return", "bh_return"),
+    ("annualised vol", "ann_vol", "bench_ann_vol", "bh_ann_vol"),
+    ("Sharpe", "sharpe", "bench_sharpe", "bh_sharpe"),
+    ("max drawdown", "max_drawdown", "bench_max_drawdown", "bh_max_drawdown"),
+    ("annual turnover", "annual_turnover", "bench_annual_turnover", "bh_annual_turnover"),
+)

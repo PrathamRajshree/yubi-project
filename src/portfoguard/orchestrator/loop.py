@@ -172,28 +172,41 @@ def _valuations(
     w: World,
     client: Client,
     snap: Snapshot,
-    bench: dict[str, Decimal],
+    bench: dict[str, dict[str, Any]],
     prev: Snapshot | None,
 ) -> None:
-    """NAV at the decision day before trading, and a frictionless benchmark that holds the
-    period-0 strategic weights, rebalanced monthly."""
+    """NAV at the decision day before trading, plus two frictionless baselines built from the
+    period-0 strategic weights s:
+      - rebalanced: reset to s every month (bench_nav; bench_traded = sum |s - drifted| that month)
+      - buy-and-hold: bought once at period 0 and never traded (bh_nav)
+    """
     state = load_state(conn, w.run_id, client.id)
     s = w.strategic0[client.id]
-    if prev is None:
-        bench[client.id] = client.capital
+    b = bench.get(client.id)
+    traded = Decimal(0)
+    if b is None or prev is None:
+        cap = client.capital
+        units = {i: cap * wt / snap.marks[i] for i, wt in s.items() if i in snap.marks}
+        b = {
+            "rebal": cap,
+            "bh_units": units,
+            "bh_cash": cap - sum((u * snap.marks[i] for i, u in units.items()), Decimal(0)),
+        }
+        bench[client.id] = b
     else:
-        r = sum(
-            (
-                wt * (snap.marks[i] / prev.marks[i] - 1)
-                for i, wt in s.items()
-                if i in snap.marks and i in prev.marks
-            ),
-            Decimal(0),
+        growth = {
+            i: snap.marks[i] / prev.marks[i] for i in s if i in snap.marks and i in prev.marks
+        }
+        r = sum((wt * (growth[i] - 1) for i, wt in s.items() if i in growth), Decimal(0))
+        # Weights drift by relative performance; rebalancing back to s trades the difference.
+        traded = sum(
+            (abs(wt - wt * growth[i] / (1 + r)) for i, wt in s.items() if i in growth), Decimal(0)
         )
-        bench[client.id] = money(bench[client.id] * (1 + r))
+        b["rebal"] = b["rebal"] * (1 + r)
+    bh_nav = b["bh_cash"] + sum((u * snap.marks[i] for i, u in b["bh_units"].items()), Decimal(0))
     conn.execute(
-        "INSERT INTO valuation (run_id, client_id, period, day, nav, cash, bench_nav)"
-        " VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        "INSERT INTO valuation (run_id, client_id, period, day, nav, cash, bench_nav, bh_nav,"
+        " bench_traded) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             w.run_id,
             client.id,
@@ -201,7 +214,9 @@ def _valuations(
             snap.day,
             money(nav(state, snap.marks)),
             state.cash,
-            bench[client.id],
+            money(b["rebal"]),
+            money(bh_nav),
+            traded.quantize(Decimal("0.000001")),
         ),
     )
 
@@ -305,7 +320,7 @@ def run_simulation(cfg: RunConfig, url: str | None = None) -> dict[str, Any]:
             rng = np.random.Generator(np.random.PCG64(cfg.seed + 1))
             order = [order[k] for k in rng.permutation(len(order))]
         tallies = {c.id: ClientTally() for c in w.clients}
-        bench: dict[str, Decimal] = {}
+        bench: dict[str, dict[str, Any]] = {}
         prev: Snapshot | None = None
         workers = max(1, cfg.workers)
         conns = [conn] + [connect(url) for _ in range(workers - 1)]
