@@ -93,6 +93,8 @@ def build_report(
             "duplicate_fills": ver.duplicate_fills,
             "unapproved_fills": ver.unapproved_fills,
             "audit_chain_breaks": ver.audit_chain_breaks,
+            "vol_ceiling_checks": ver.vol_checks,
+            "vol_ceiling_breaches": ver.vol_breaches,
             "verifier_clean": ver.clean,
             "verifier_issues": ver.issues[:10],
         },
@@ -131,6 +133,8 @@ def render(report: Mapping[str, Any]) -> str:
         f"  negative cash / oversell / duplicate / unapproved fills : {c['negative_cash']} /"
         f" {c['oversells']} / {c['duplicate_fills']} / {c['unapproved_fills']}",
         f"  audit chain breaks     : {c['audit_chain_breaks']}",
+        f"  vol ceiling re-checked : {c['vol_ceiling_checks']} baskets,"
+        f" {c['vol_ceiling_breaches']} trade-induced",
         f"  verifier clean         : {c['verifier_clean']}",
         "ACTIVITY",
         f"  baskets {a['baskets']}  approved {a['approved']}  rejected {a['rejected']}"

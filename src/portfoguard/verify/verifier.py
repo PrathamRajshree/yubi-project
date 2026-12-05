@@ -4,8 +4,8 @@ Recomputes from the ledger and raw prices only. Deliberately shares no code with
 compliance kernel (import-linter enforces this): a bug copied into both would hide itself.
 Checks: ledger reconciliation, cash/qty non-negativity after every basket, fills only under
 approval, no duplicate fills, audit chain integrity, and trade-induced position, sector,
-class and suitability breaches. The volatility ceiling is not re-verified here (needs an
-independent covariance estimate; listed as a known gap).
+class, suitability and volatility-ceiling breaches. The volatility check uses
+quant.risk_check, a separate implementation of the risk-model specification.
 """
 
 from __future__ import annotations
@@ -21,8 +21,13 @@ import numpy as np
 from portfoguard.domain.canonical import GENESIS, chain_hash
 from portfoguard.domain.types import Client, Instrument
 from portfoguard.market.loader import DAYS_PER_PERIOD, WARMUP_DAYS, MarketData
+from portfoguard.quant.risk_check import annual_covariance, portfolio_variance
 
 TICK = Decimal("0.0001")
+# Variance tolerance: the kernel works on covariance quantised to 1e-10 in Decimal, the
+# verifier in float64. 1e-8 in variance is ~0.0001 in vol at a 6% ceiling, far below any
+# economically meaningful breach and far above the representation noise.
+VOL_TOL = 1e-8
 
 
 @dataclass
@@ -36,6 +41,8 @@ class VerifyReport:
     unsuitable_buys: int = 0
     audit_chain_breaks: int = 0
     baskets_checked: int = 0
+    vol_checks: int = 0
+    vol_breaches: int = 0  # included in trade_induced_breaches
     issues: list[str] = field(default_factory=list)
 
     def note(self, msg: str) -> None:
@@ -70,6 +77,24 @@ def _marks(data: MarketData, period: int) -> dict[str, Decimal]:
         if ok.size:
             out[iid] = Decimal(repr(float(col[ok[-1]]))).quantize(TICK, rounding=ROUND_HALF_EVEN)
     return out
+
+
+def _cov(data: MarketData, period: int) -> tuple[list[str], Any]:
+    day = WARMUP_DAYS + period * DAYS_PER_PERIOD
+    hist = data.prices[: day + 1]
+    cols = [j for j in range(len(data.ids)) if np.any(np.isfinite(hist[:, j]) & (hist[:, j] > 0))]
+    return [data.ids[j] for j in cols], annual_covariance(hist[:, cols], day)
+
+
+def _float_weights(
+    cash: Decimal, qty: Mapping[str, int], marks: Mapping[str, Decimal]
+) -> dict[str, float]:
+    """Decimal -> float boundary for the variance check."""
+    value = {i: marks[i] * q for i, q in qty.items() if q}
+    total = cash + sum(value.values(), Decimal(0))
+    if total <= 0:
+        return {}
+    return {i: float(v / total) for i, v in sorted(value.items())}
 
 
 def _limit_excess(
@@ -117,6 +142,7 @@ def verify_run(
 ) -> VerifyReport:
     rep = VerifyReport()
     marks_cache: dict[int, dict[str, Decimal]] = {}
+    cov_cache: dict[int, tuple[list[str], Any]] = {}
 
     # Fills must sit under an APPROVE decision of the same basket; at most one per line.
     rep.unapproved_fills = int(
@@ -167,6 +193,7 @@ def verify_run(
             period = int(group[0][1])
             marks = marks_cache.setdefault(period, _marks(data, period))
             pre = _limit_excess(cash, qty, marks, instruments, client, period)
+            pre_cash, pre_qty = cash, dict(qty)
             m = client.mandate_at(period)
             for _, _, typ, iid, cd, qd, _ in group:
                 cash += cd
@@ -196,6 +223,19 @@ def verify_run(
                 if after > before:
                     rep.trade_induced_breaches += 1
                     rep.note(f"{cid} p{period}: trade-induced {key} {before:.6f}->{after:.6f}")
+            # Volatility ceiling, from an independently computed covariance.
+            ids, cov = cov_cache.setdefault(period, _cov(data, period))
+            cap2 = float(m.limits.max_vol) ** 2
+            v_pre = portfolio_variance(_float_weights(pre_cash, pre_qty, marks), ids, cov)
+            v_post = portfolio_variance(_float_weights(cash, qty, marks), ids, cov)
+            rep.vol_checks += 1
+            if v_post > cap2 + VOL_TOL and v_post > max(v_pre, cap2) + VOL_TOL:
+                rep.vol_breaches += 1
+                rep.trade_induced_breaches += 1
+                rep.note(
+                    f"{cid} p{period}: trade-induced vol {v_pre**0.5:.5f}->{v_post**0.5:.5f}"
+                    f" > {m.limits.max_vol}"
+                )
 
         port = conn.execute(
             "SELECT cash FROM portfolio WHERE run_id=%s AND client_id=%s", (run_id, cid)

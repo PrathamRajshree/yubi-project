@@ -12,9 +12,9 @@ from portfoguard.compliance.exposure import excess, nav, unsuitable_reason, viol
 from portfoguard.domain.basket import apply_fills, plan_fills
 from portfoguard.domain.money import floor_units
 from portfoguard.domain.types import (
-    Limits,
     CostModel,
     Instrument,
+    Limits,
     Mandate,
     OrderLine,
     PortfolioState,

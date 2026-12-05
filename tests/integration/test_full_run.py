@@ -91,6 +91,32 @@ def test_mutation_disabled_rule_is_caught_by_verifier() -> None:
     assert c["verifier_clean"] is False
 
 
+def test_verifier_rechecks_volatility_ceiling(base_report: dict[str, Any]) -> None:
+    c = base_report["compliance"]
+    assert c["vol_ceiling_checks"] > 0
+    assert c["vol_ceiling_breaches"] == 0
+
+
+def test_mutation_disabled_vol_rule_is_caught_by_verifier(tmp_path: Path) -> None:
+    """Only R12 disabled: the verifier's independent covariance must flag vol breaches.
+
+    Test-only book with a *tighter* 0.1% volatility ceiling so random baskets cross it often;
+    the control run with R12 enabled must stay clean on the same book.
+    """
+    book = json.loads((DATA / "clients.json").read_text())
+    for c in book["clients"]:
+        c["mandates"][0]["limits"]["max_vol"] = "0.001"
+    path = tmp_path / "tight_vol.json"
+    path.write_text(json.dumps(book))
+    cfg = replace(BASE, clients=path, allocator="rogue", periods=12)
+    mutated = run_simulation(replace(cfg, disabled_rules=frozenset({"R12_VOL_CEILING"})))
+    assert mutated["compliance"]["vol_ceiling_breaches"] > 0, mutated["compliance"]
+    assert mutated["compliance"]["verifier_clean"] is False
+    control = run_simulation(cfg)
+    _assert_invariants(control)
+    assert control["compliance"]["vol_ceiling_breaches"] == 0
+
+
 @pytest.mark.parametrize(
     "scenario",
     [
