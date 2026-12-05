@@ -1,0 +1,45 @@
+# Local evaluation stack. The credentials are for a throwaway container on a private
+# network, not secrets; nothing here is exposed beyond localhost.
+name: portfoguard
+
+x-db-env: &db-env
+  DATABASE_URL: postgresql://portfoguard:portfoguard@db:5432/portfoguard
+
+services:
+  db:
+    image: postgres:17.7-bookworm@sha256:86e0b703649d7a792bd9243ee28afc9d8f7c6b2b5638077c9d6882d4d472bbfd
+    environment:
+      POSTGRES_USER: portfoguard
+      POSTGRES_PASSWORD: portfoguard
+      POSTGRES_DB: portfoguard
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portfoguard -d portfoguard"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    tmpfs:
+      # Simulation data is regenerated every run; a RAM-backed volume keeps runs fast and stateless.
+      - /var/lib/postgresql/data
+
+  app:
+    build:
+      context: .
+      target: runtime
+    image: portfoguard:local
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  test:
+    build:
+      context: .
+      target: dev
+    image: portfoguard:dev
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["dev"]

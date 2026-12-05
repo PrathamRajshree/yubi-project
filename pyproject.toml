@@ -1,0 +1,95 @@
+[project]
+name = "portfoguard"
+version = "0.1.0"
+description = "Deterministic multi-agent portfolio management with an independent compliance kernel (Yubi Campus Challenge, Problem 5)"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "psycopg[binary]==3.3.9",
+]
+
+[project.scripts]
+portfoguard = "portfoguard.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "hypothesis==6.170.29",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "import-linter==2.17",
+]
+
+# Build backend pinned to the same uv release as the lockfile tool, so the build is reproducible too.
+[build-system]
+requires = ["uv_build==0.13.9"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+xfail_strict = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "DTZ"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.importlinter]
+root_package = "portfoguard"
+
+# The compliance kernel must stay independent of whatever proposes trades.
+[[tool.importlinter.contracts]]
+name = "compliance depends only on domain"
+type = "forbidden"
+source_modules = ["portfoguard.compliance"]
+forbidden_modules = [
+    "portfoguard.quant",
+    "portfoguard.market",
+    "portfoguard.agents",
+    "portfoguard.execution",
+    "portfoguard.orchestrator",
+    "portfoguard.verify",
+    "portfoguard.db",
+    "portfoguard.api",
+    "portfoguard.cli",
+]
+
+# domain is the shared vocabulary: pure types, no I/O, no upward imports.
+[[tool.importlinter.contracts]]
+name = "domain imports no other portfoguard package"
+type = "forbidden"
+source_modules = ["portfoguard.domain"]
+forbidden_modules = [
+    "portfoguard.quant",
+    "portfoguard.market",
+    "portfoguard.agents",
+    "portfoguard.compliance",
+    "portfoguard.execution",
+    "portfoguard.orchestrator",
+    "portfoguard.verify",
+    "portfoguard.db",
+    "portfoguard.api",
+    "portfoguard.cli",
+]
+
+# The verifier is the second line of defence; sharing kernel code would make it a copy, not a check.
+[[tool.importlinter.contracts]]
+name = "verifier is independent of compliance and agents"
+type = "forbidden"
+source_modules = ["portfoguard.verify"]
+forbidden_modules = [
+    "portfoguard.compliance",
+    "portfoguard.agents",
+    "portfoguard.execution",
+    "portfoguard.orchestrator",
+]

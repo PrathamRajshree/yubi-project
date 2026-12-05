@@ -1,0 +1,4 @@
+# Everything that runs in a Linux container must have LF endings, whatever core.autocrlf says on Windows.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
