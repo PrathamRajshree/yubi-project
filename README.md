@@ -122,8 +122,13 @@ docs/            ARCHITECTURE, TESTING, DECISIONS, AI_LOG, DEFENSE
 | `POST /api/v1/runs/{id}/halt`, `/resume` | kill switch (halted baskets are rejected with R18) |
 | `POST /api/v1/stress` | run scenarios against an unstressed same-seed twin |
 
-Request bodies are validated by pydantic; manual orders go through the same execution path
-and kernel as the agents. The dashboard (`src/frontend/`) computes nothing it displays as a fact.
+Request bodies are validated by pydantic and unknown fields are rejected (422); manual orders go
+through the same execution path and kernel as the agents.
+
+**No authentication.** Any caller that can reach the API can place manual orders and use the
+kill switch. Compose therefore publishes the port on `127.0.0.1` only (`127.0.0.1:8000:8000`), so
+it is reachable from this machine and nowhere else. Do not publish it on another interface
+without putting authentication in front of it. The dashboard (`src/frontend/`) computes nothing it displays as a fact.
 
 ## Testing
 
@@ -204,7 +209,8 @@ under `/mnt/c/...` from WSL. A checkout on the Linux filesystem builds faster.
 
 ## Known limitations
 
-See `SUBMISSION.md` and `docs/DECISIONS.md`: synthetic data only; halted assets' variance is
+See `SUBMISSION.md` and `docs/DECISIONS.md`: the API has no authentication and is published on
+127.0.0.1 only; synthetic data only; halted assets' variance is
 understated; about 9.5% of NAV stays in cash (mandate cash targets plus weight with no suitable
 instrument, see D19); the portfolio trails both frictionless baselines on return and Sharpe
 while running lower volatility and drawdown; the verifier's covariance follows the same model
