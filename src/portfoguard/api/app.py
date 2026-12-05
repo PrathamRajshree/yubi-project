@@ -23,7 +23,12 @@ from portfoguard.agents.market import build_snapshot
 from portfoguard.domain.types import Client, Limits, Mandate, OrderLine, Side
 from portfoguard.execution.engine import IdempotencyConflict, submit_basket
 from portfoguard.market.loader import generate_market, load_universe
-from portfoguard.orchestrator.loop import DEFAULT_COSTS, RunConfig, run_simulation
+from portfoguard.orchestrator.loop import (
+    DEFAULT_COSTS,
+    RunConfig,
+    reap_orphaned_runs,
+    run_simulation,
+)
 from portfoguard.orchestrator.report import client_metrics
 from portfoguard.orchestrator.scenarios import SCENARIOS, SHOCK_PERIOD
 from portfoguard.verify.verifier import verify_run
@@ -122,6 +127,8 @@ def create_app(url: str, data_dir: Path | None = None) -> FastAPI:
 
     @app.get("/api/v1/runs")
     def runs() -> list[dict[str, Any]]:
+        with db() as conn:
+            reap_orphaned_runs(conn)  # a killed CLI run shows as failed, not running forever
         return q(
             "SELECT id, label, seed, periods, status, run_hash, config->>'allocator' AS"
             " allocator, config->'scenarios' AS scenarios FROM run WHERE label<>'test'"

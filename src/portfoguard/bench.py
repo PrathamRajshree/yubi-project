@@ -109,7 +109,8 @@ def _throughput(writers: int, same_portfolio: bool, per_writer: int) -> dict[str
     with connect() as conn, conn.transaction():
         conn.execute(
             "INSERT INTO run (id, label, seed, config, periods, status, current_period)"
-            " VALUES (%s,'bench',0,%s,1,'running',0)",
+            # 'created': scaffolding with no owner process, so the orphan reaper ignores it.
+            " VALUES (%s,'bench',0,%s,1,'created',0)",
             (rid, canonical({})),
         )
         for k in range(n_ports):

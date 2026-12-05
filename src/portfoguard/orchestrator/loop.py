@@ -45,6 +45,9 @@ from portfoguard.orchestrator import scenarios
 from portfoguard.verify.verifier import verify_run
 
 DEFAULT_COSTS = CostModel(Decimal("3"), Decimal("5"), Decimal("0"))
+# Advisory-lock namespace: a running simulation holds (RUN_LOCK, hashtext(run id)) on its
+# session for its whole life. PostgreSQL drops it when the process dies, even on kill -9.
+RUN_LOCK = 7_420_002
 
 
 @dataclass(frozen=True)
@@ -236,6 +239,8 @@ def _setup(conn: Conn, cfg: RunConfig) -> World:
         n = conn.execute("SELECT count(*) FROM run WHERE config->>'hash'=%s", (chash,)).fetchone()
         attempt = int(n[0]) if n else 0
         run_id = det_uuid("run", chash, attempt)
+        # Owner lock before the row exists, so a reaper can never see it 'running' and unowned.
+        conn.execute("SELECT pg_advisory_lock(%s, hashtext(%s))", (RUN_LOCK, str(run_id)))
         conn.execute(
             "INSERT INTO run (id, label, seed, config, periods, status) VALUES"
             " (%s,%s,%s,%s,%s,'running')",
@@ -308,65 +313,105 @@ def run_hash(conn: Conn, run_id: uuid.UUID) -> str:
     return sha256(canonical([[c, h] for c, h in sorted(heads)]))
 
 
+def reap_orphaned_runs(conn: Conn) -> int:
+    """Mark 'running' runs whose owning session is gone as 'failed'. Returns how many.
+
+    A run is orphaned exactly when its owner advisory lock is free. A hashtext collision can
+    only make a dead run look owned (left as is), never a live run look dead.
+    """
+    n = 0
+    for (rid,) in conn.execute("SELECT id FROM run WHERE status='running' ORDER BY id").fetchall():
+        got = conn.execute(
+            "SELECT pg_try_advisory_lock(%s, hashtext(%s))", (RUN_LOCK, str(rid))
+        ).fetchone()
+        if got and got[0]:
+            try:
+                cur = conn.execute(
+                    "UPDATE run SET status='failed' WHERE id=%s AND status='running'", (rid,)
+                )
+                n += cur.rowcount
+            finally:
+                conn.execute("SELECT pg_advisory_unlock(%s, hashtext(%s))", (RUN_LOCK, str(rid)))
+    return n
+
+
 def run_simulation(cfg: RunConfig, url: str | None = None) -> dict[str, Any]:
     t0 = time.perf_counter()
     ensure_schema(url)
     timings: dict[str, float] = {}
     with connect(url) as conn:
+        reap_orphaned_runs(conn)
         w = _setup(conn, cfg)
-        timings["setup_s"] = time.perf_counter() - t0
-        order = list(enumerate(w.clients))
-        if cfg.client_order == "shuffled":
-            rng = np.random.Generator(np.random.PCG64(cfg.seed + 1))
-            order = [order[k] for k in rng.permutation(len(order))]
-        tallies = {c.id: ClientTally() for c in w.clients}
-        bench: dict[str, dict[str, Any]] = {}
-        prev: Snapshot | None = None
-        workers = max(1, cfg.workers)
-        conns = [conn] + [connect(url) for _ in range(workers - 1)]
-        t_loop = time.perf_counter()
         try:
-            for p in range(cfg.periods):
-                conn.execute("UPDATE run SET current_period=%s WHERE id=%s", (p, w.run_id))
-                snap = build_snapshot(w.data, p, w.spread.get(p, Decimal(1)))
-                for _, c in order:
-                    _valuations(conn, w, c, snap, bench, prev)
-                chunks = [order[k::workers] for k in range(workers)]
-
-                def work(k: int, snap: Snapshot = snap, chunks: list[Any] = chunks) -> None:
-                    for idx, c in chunks[k]:
-                        _client_period(conns[k], w, idx, c, snap, tallies[c.id])
-
-                if workers == 1:
-                    work(0)
-                else:
-                    with ThreadPoolExecutor(workers) as ex:
-                        list(ex.map(work, range(workers)))
-                prev = snap
-            final = build_snapshot(w.data, cfg.periods)
-            for _, c in order:
-                _valuations(conn, w, c, final, bench, prev)
+            return _run(conn, url, cfg, w, t0, timings)
+        except BaseException:
+            # In-process failure: close the run now. (A killed process is reaped later.)
+            conn.execute("UPDATE run SET status='failed' WHERE id=%s", (w.run_id,))
+            raise
         finally:
-            for extra in conns[1:]:
-                extra.close()
-        timings["loop_s"] = time.perf_counter() - t_loop
-        t_v = time.perf_counter()
-        ver = verify_run(conn, w.run_id, w.data, {c.id: c for c in w.clients}, w.instruments)
-        timings["verify_s"] = time.perf_counter() - t_v
-        h = run_hash(conn, w.run_id)
-        from portfoguard.orchestrator.report import build_report
+            conn.execute("SELECT pg_advisory_unlock(%s, hashtext(%s))", (RUN_LOCK, str(w.run_id)))
 
-        report = build_report(conn, w.run_id, cfg, tallies, ver, h)
-        timings["total_s"] = time.perf_counter() - t0
-        # Timings are reported but excluded from the hash and from the stored canonical report.
-        conn.execute(
-            "UPDATE run SET status='completed', run_hash=%s, report=%s,"
-            " current_period=%s WHERE id=%s",
-            (h, canonical(report), cfg.periods, w.run_id),
-        )
-        report["timings"] = {k: round(v, 3) for k, v in timings.items()}
-        report["run_id"] = str(w.run_id)
-        return report
+
+def _run(
+    conn: Conn,
+    url: str | None,
+    cfg: RunConfig,
+    w: World,
+    t0: float,
+    timings: dict[str, float],
+) -> dict[str, Any]:
+    timings["setup_s"] = time.perf_counter() - t0
+    order = list(enumerate(w.clients))
+    if cfg.client_order == "shuffled":
+        rng = np.random.Generator(np.random.PCG64(cfg.seed + 1))
+        order = [order[k] for k in rng.permutation(len(order))]
+    tallies = {c.id: ClientTally() for c in w.clients}
+    bench: dict[str, dict[str, Any]] = {}
+    prev: Snapshot | None = None
+    workers = max(1, cfg.workers)
+    conns = [conn] + [connect(url) for _ in range(workers - 1)]
+    t_loop = time.perf_counter()
+    try:
+        for p in range(cfg.periods):
+            conn.execute("UPDATE run SET current_period=%s WHERE id=%s", (p, w.run_id))
+            snap = build_snapshot(w.data, p, w.spread.get(p, Decimal(1)))
+            for _, c in order:
+                _valuations(conn, w, c, snap, bench, prev)
+            chunks = [order[k::workers] for k in range(workers)]
+
+            def work(k: int, snap: Snapshot = snap, chunks: list[Any] = chunks) -> None:
+                for idx, c in chunks[k]:
+                    _client_period(conns[k], w, idx, c, snap, tallies[c.id])
+
+            if workers == 1:
+                work(0)
+            else:
+                with ThreadPoolExecutor(workers) as ex:
+                    list(ex.map(work, range(workers)))
+            prev = snap
+        final = build_snapshot(w.data, cfg.periods)
+        for _, c in order:
+            _valuations(conn, w, c, final, bench, prev)
+    finally:
+        for extra in conns[1:]:
+            extra.close()
+    timings["loop_s"] = time.perf_counter() - t_loop
+    t_v = time.perf_counter()
+    ver = verify_run(conn, w.run_id, w.data, {c.id: c for c in w.clients}, w.instruments)
+    timings["verify_s"] = time.perf_counter() - t_v
+    h = run_hash(conn, w.run_id)
+    from portfoguard.orchestrator.report import build_report
+
+    report = build_report(conn, w.run_id, cfg, tallies, ver, h)
+    timings["total_s"] = time.perf_counter() - t0
+    # Timings are reported but excluded from the hash and from the stored canonical report.
+    conn.execute(
+        "UPDATE run SET status='completed', run_hash=%s, report=%s, current_period=%s WHERE id=%s",
+        (h, canonical(report), cfg.periods, w.run_id),
+    )
+    report["timings"] = {k: round(v, 3) for k, v in timings.items()}
+    report["run_id"] = str(w.run_id)
+    return report
 
 
 def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:

@@ -187,3 +187,58 @@ def test_csv_prices_input_and_bad_rows(tmp_path: Path) -> None:
     report = run_simulation(replace(BASE, prices=tmp_path / "p.csv", periods=6))
     _assert_invariants(report)
 
+
+def test_killed_run_does_not_stay_running_forever() -> None:
+    """kill -9 mid-run: the partial run must reconcile and must end up 'failed', not 'running'."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    from helpers import new_conn
+
+    label = f"killme-{os.getpid()}-{time.time_ns()}"
+    code = (
+        "from pathlib import Path; from portfoguard.orchestrator.loop import RunConfig,"
+        f" run_simulation; d=Path({str(DATA)!r}); run_simulation(RunConfig("
+        f"instruments=d/'instruments.json', clients=d/'clients.json', seed=4242, label={label!r}))"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", code])
+    conn = new_conn()
+
+    def one(sql: str, *args: Any) -> Any:
+        r = conn.execute(sql, args).fetchone()
+        assert r is not None
+        return r[0]
+
+    try:
+        deadline = time.monotonic() + 120
+        row = None
+        while time.monotonic() < deadline:
+            row = conn.execute(
+                "SELECT id, current_period FROM run WHERE label=%s", (label,)
+            ).fetchone()
+            if row and int(row[1]) >= 2:
+                break
+            time.sleep(0.05)
+        assert row and int(row[1]) >= 2, "run never got going"
+        os.kill(proc.pid, signal.SIGKILL)
+        proc.wait()
+        rid = row[0]
+        assert one("SELECT status FROM run WHERE id=%s", rid) == "running"
+        # The partial run reconciles: cash and quantities equal the ledger sums.
+        bad = one(
+            "SELECT count(*) FROM portfolio p WHERE run_id=%s AND p.cash <> (SELECT"
+            " coalesce(sum(cash_delta),0) FROM ledger_entry l WHERE l.run_id=p.run_id"
+            " AND l.client_id=p.client_id)",
+            rid,
+        )
+        assert bad == 0
+        # Any later start-up notices the dead owner and closes the run.
+        run_simulation(replace(BASE, periods=1, label="after-kill"))
+        assert one("SELECT status FROM run WHERE id=%s", rid) == "failed"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        conn.close()

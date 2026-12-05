@@ -88,7 +88,7 @@ def make_run(
     with conn.transaction():
         conn.execute(
             "INSERT INTO run (id, label, seed, config, periods, status, current_period)"
-            " VALUES (%s,'test',0,%s,24,'running',%s)",
+            " VALUES (%s,'test',0,%s,24,'created',%s)",
             (rid, canonical({}), period),
         )
         for i in INSTRUMENTS.values():
