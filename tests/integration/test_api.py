@@ -118,6 +118,19 @@ def test_breaches_and_audit_endpoints(client: TestClient, run_report: dict[str, 
     assert audit[0]["seq"] == 0 and audit[0]["prev_hash"] == "0" * 64
 
 
+def test_stress_endpoint_compares_scenario_with_base(client: TestClient) -> None:
+    r = client.post(
+        "/api/v1/stress", json={"scenarios": ["equity_crash"], "seed": 11, "periods": 12}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    for side in ("base", "stressed"):
+        c = body[side]["compliance"]
+        assert c["verifier_clean"] is True and c["trade_induced_breaches"] == 0
+    assert body["base"]["run_hash"] != body["stressed"]["run_hash"]
+    assert client.post("/api/v1/stress", json={"scenarios": ["nope"]}).status_code == 422
+
+
 def test_scenario_run_refuses_manual_orders(client: TestClient) -> None:
     rep = run_simulation(replace(CFG, scenarios=("halt",), periods=2, label="api-scn"))
     r = client.post(

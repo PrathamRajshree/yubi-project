@@ -16,6 +16,12 @@ export const api = {
     req(`/api/v1/runs/${id}/portfolios/${cid}`) as Promise<Json>,
   rejections: (id: string) => req(`/api/v1/runs/${id}/rejections?limit=200`) as Promise<Json>,
   verify: (id: string) => req(`/api/v1/runs/${id}/verify`) as Promise<Json>,
+  stress: (body: Json) =>
+    req("/api/v1/stress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }) as Promise<Json>,
   order: (id: string, key: string, body: Json) =>
     req(`/api/v1/runs/${id}/orders`, {
       method: "POST",

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Json } from "./api";
 import { LineChart } from "./LineChart";
+import { Stress } from "./Stress";
 
 const fmt = (x: unknown, d = 4) => (typeof x === "number" ? x.toFixed(d) : String(x ?? "-"));
 const money = (x: unknown) =>
@@ -40,6 +41,7 @@ export function App() {
         <strong>PortfoGuard</strong>
         <a href="#/" className={page === "" ? "on" : ""}>Overview</a>
         <a href="#/compliance" className={page === "compliance" ? "on" : ""}>Compliance</a>
+        <a href="#/stress" className={page === "stress" ? "on" : ""}>Stress</a>
         <select value={runId} onChange={(e) => setRunId(e.target.value)}>
           {(runs ?? []).map((r) => (
             <option key={r.id} value={r.id}>
@@ -54,6 +56,7 @@ export function App() {
         {runId && page === "" && <Overview runId={runId} />}
         {runId && page === "client" && <Client runId={runId} cid={hash.split("/")[2]} />}
         {runId && page === "compliance" && <Compliance runId={runId} />}
+        {page === "stress" && <Stress />}
       </main>
     </>
   );

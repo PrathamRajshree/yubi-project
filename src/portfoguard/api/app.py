@@ -4,9 +4,11 @@ simulation) and the kill switch. No endpoint writes holdings or cash directly.""
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -21,8 +23,9 @@ from portfoguard.agents.market import build_snapshot
 from portfoguard.domain.types import Client, Limits, Mandate, OrderLine, Side
 from portfoguard.execution.engine import IdempotencyConflict, submit_basket
 from portfoguard.market.loader import generate_market, load_universe
-from portfoguard.orchestrator.loop import DEFAULT_COSTS
+from portfoguard.orchestrator.loop import DEFAULT_COSTS, RunConfig, run_simulation
 from portfoguard.orchestrator.report import client_metrics
+from portfoguard.orchestrator.scenarios import SCENARIOS, SHOCK_PERIOD
 from portfoguard.verify.verifier import verify_run
 
 STATIC = Path(os.environ.get("PORTFOGUARD_STATIC", "/app/static"))
@@ -32,6 +35,12 @@ class LineIn(BaseModel):
     instrument_id: str = Field(max_length=40)
     side: Side
     qty: int
+
+
+class StressIn(BaseModel):
+    scenarios: list[str] = Field(max_length=6)
+    seed: int = Field(42, ge=0, le=2**31)
+    periods: int = Field(24, ge=SHOCK_PERIOD + 2, le=24)
 
 
 class OrderIn(BaseModel):
@@ -283,6 +292,38 @@ def create_app(url: str, data_dir: Path | None = None) -> FastAPI:
             clients[row["client_id"]] = Client(row["client_id"], "", Decimal(1), mandates)
         with db() as conn:
             return verify_run(conn, run_id, market, clients, uni.instruments).as_dict()
+
+    stress_lock = threading.Lock()
+
+    @app.post("/api/v1/stress")
+    def stress(body: StressIn) -> dict[str, Any]:
+        """Run a scenario and its unstressed twin (same seed) through the normal engine."""
+        unknown = set(body.scenarios) - set(SCENARIOS)
+        if unknown or not body.scenarios:
+            raise HTTPException(422, f"choose scenarios from {list(SCENARIOS)}")
+        base_cfg = RunConfig(
+            instruments=data_dir / "instruments.json",
+            clients=data_dir / "clients.json",
+            seed=body.seed,
+            periods=body.periods,
+            label="stress-base",
+        )
+        if not stress_lock.acquire(blocking=False):
+            raise HTTPException(409, "a stress run is already in progress")
+        try:
+            base = run_simulation(base_cfg, url)
+            hit = run_simulation(
+                replace(base_cfg, scenarios=tuple(body.scenarios), label="stress"), url
+            )
+        finally:
+            stress_lock.release()
+        keep = ("run_id", "run_hash", "compliance", "activity", "portfolio_median")
+        return {
+            "base": {k: base[k] for k in keep},
+            "stressed": {k: hit[k] for k in keep},
+            "scenarios": body.scenarios,
+            "shock_period": SHOCK_PERIOD,
+        }
 
     @app.post("/api/v1/runs/{run_id}/halt")
     def halt(run_id: uuid.UUID) -> dict[str, bool]:
