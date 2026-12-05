@@ -252,12 +252,64 @@ def generate_market(universe: Universe, seed: int, periods: int) -> MarketData:
     return MarketData(universe.ids, prices, digest)
 
 
-def load_prices_csv(path: Path, universe: Universe, periods: int) -> MarketData:
+@dataclass(frozen=True)
+class PriceQuality:
+    """Thresholds for external price files. A failing close becomes NaN (untradable that day,
+    excluded from marks), never an error, so one bad feed cannot stop a run.
+
+    stale_days: after this many identical consecutive closes, further repeats are stale.
+    max_log_jump: |ln(close / last accepted close)| above this is implausible (0.9 is about
+    x2.46 or /2.46 in one day). Defaults leave every stress scenario untouched (tested): the
+    largest scenario move is the x1.6 single-name gap, |ln| = 0.47.
+    """
+
+    stale_days: int = 5
+    max_log_jump: float = 0.9
+
+    def __post_init__(self) -> None:
+        if self.stale_days < 1 or not (np.isfinite(self.max_log_jump) and self.max_log_jump > 0):
+            raise InputError(f"invalid price-quality thresholds {self}")
+
+
+def apply_price_quality(prices: np.ndarray, q: PriceQuality) -> np.ndarray:
+    """Return a copy with stale and implausible closes set to NaN.
+
+    Each column is judged against its last *accepted* close, so a one-day spike is dropped and
+    the next normal day is kept. A permanent level shift beyond the threshold keeps the
+    instrument untradable: fail closed, a human must check the feed.
+    """
+    out = prices.copy()
+    lim = q.max_log_jump
+    for j in range(out.shape[1]):
+        last = np.nan
+        run = 0  # identical consecutive closes seen so far, including the accepted one
+        for t in range(out.shape[0]):
+            v = out[t, j]
+            if not (np.isfinite(v) and v > 0):
+                continue
+            if np.isfinite(last):
+                if v == last:
+                    run += 1
+                    if run > q.stale_days:
+                        out[t, j] = np.nan
+                    continue
+                if abs(np.log(v / last)) > lim:
+                    out[t, j] = np.nan
+                    continue
+            last, run = v, 1
+    return out
+
+
+def load_prices_csv(
+    path: Path, universe: Universe, periods: int, quality: PriceQuality | None = None
+) -> MarketData:
     """CSV columns: day,instrument_id,close. Missing, zero, negative or non-numeric closes
-    become NaN (untradable that day), never a silent fill."""
+    become NaN (untradable that day), never a silent fill; so do stale and implausible closes
+    (PriceQuality). A duplicate (instrument, day) row rejects the whole file."""
     n_days = required_days(periods)
     col = {iid: j for j, iid in enumerate(universe.ids)}
     prices = np.full((n_days, len(universe.ids)), np.nan)
+    seen: set[tuple[int, str]] = set()
     try:
         raw = path.read_bytes()
         rows = csv.DictReader(raw.decode().splitlines())
@@ -268,6 +320,9 @@ def load_prices_csv(path: Path, universe: Universe, periods: int) -> MarketData:
             if iid not in col:
                 raise InputError(f"{path}:{n}: unknown instrument {iid!r}")
             day = int(row["day"])
+            if (day, iid) in seen:
+                raise InputError(f"{path}:{n}: duplicate row for {iid!r} on day {day}")
+            seen.add((day, iid))
             if not 0 <= day < n_days:
                 continue
             try:
@@ -280,4 +335,7 @@ def load_prices_csv(path: Path, universe: Universe, periods: int) -> MarketData:
         raise InputError(f"{path}: file not found") from e
     except (ValueError, UnicodeDecodeError) as e:
         raise InputError(f"{path}: {e}") from e
-    return MarketData(universe.ids, prices, _digest(raw))
+    q = quality or PriceQuality()
+    prices = apply_price_quality(prices, q)
+    # The thresholds change which closes are usable, so they are part of the data identity.
+    return MarketData(universe.ids, prices, _digest(raw + repr(q).encode()))

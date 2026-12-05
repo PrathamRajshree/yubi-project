@@ -193,7 +193,9 @@ still open after trading. All three are reported; see `docs/DECISIONS.md`.
   (`portfoguard gen-clients --n 50 --seed 2026`) and committed. It includes awkward clients:
   tiny capital, many banned sectors, a 12-month horizon.
 - Prices are generated from the seed, or loaded from `--prices file.csv` (`day,instrument_id,close`).
-  Missing, zero, negative or non-numeric closes make an instrument untradable that day.
+  Missing, zero, negative or non-numeric closes make an instrument untradable that day; so do
+  stale closes (`--stale-days`, default 5 identical closes in a row) and implausible one-day moves
+  (`--max-jump`, default |ln ratio| 0.9). A duplicate `(day, instrument_id)` row rejects the file.
 
 ## Determinism
 

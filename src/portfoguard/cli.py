@@ -28,6 +28,7 @@ def server_version(url: str) -> str:
 
 
 def _run_config(args: argparse.Namespace) -> object:
+    from portfoguard.market.loader import PriceQuality
     from portfoguard.orchestrator.loop import RunConfig
 
     return RunConfig(
@@ -40,6 +41,7 @@ def _run_config(args: argparse.Namespace) -> object:
         scenarios=tuple(args.scenario),
         workers=args.workers,
         label=args.label,
+        price_quality=PriceQuality(args.stale_days, args.max_jump),
     )
 
 
@@ -115,6 +117,18 @@ def _add_run_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--instruments", default=str(DATA / "instruments.json"))
     p.add_argument("--clients", default=str(DATA / "clients.json"))
     p.add_argument("--prices", default=None, help="CSV day,instrument_id,close (else generated)")
+    p.add_argument(
+        "--stale-days",
+        type=int,
+        default=5,
+        help="CSV only: identical consecutive closes after this many are untradable",
+    )
+    p.add_argument(
+        "--max-jump",
+        type=float,
+        default=0.9,
+        help="CSV only: |ln(close/last accepted close)| above this is untradable",
+    )
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--periods", type=int, default=24)
 

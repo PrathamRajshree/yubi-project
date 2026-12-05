@@ -11,7 +11,17 @@ import pytest
 
 from helpers import DATA
 from portfoguard.domain.money import floor_units, money, price_from_float
-from portfoguard.market.loader import InputError, load_clients, load_universe
+from portfoguard.market.loader import (
+    InputError,
+    PriceQuality,
+    apply_price_quality,
+    generate_market,
+    load_clients,
+    load_prices_csv,
+    load_universe,
+)
+from portfoguard.orchestrator import scenarios
+from portfoguard.orchestrator.scenarios import SCENARIOS
 from portfoguard.quant import stats
 from portfoguard.quant.factor_model import simulate_prices
 
@@ -96,3 +106,56 @@ def test_sample_book_has_awkward_clients() -> None:
     assert min(c.capital for c in clients) <= Decimal(50_000)
     assert any(c.mandates[0].horizon_months <= 12 for c in clients)
     assert max(len(c.mandates[0].banned_sectors) for c in clients) >= 4
+
+
+def _price_csv(path: Path, prices: np.ndarray, ids: tuple[str, ...], extra: str = "") -> Path:
+    rows = ["day,instrument_id,close"]
+    for t in range(prices.shape[0]):
+        for j, iid in enumerate(ids):
+            rows.append(f"{t},{iid},{float(prices[t, j])!r}")
+    path.write_text("\n".join(rows) + extra)
+    return path
+
+
+def test_csv_duplicate_instrument_day_is_rejected(tmp_path: Path) -> None:
+    """Two closes for one (instrument, day) are ambiguous: refuse the file, never pick one."""
+    uni = load_universe(DATA / "instruments.json")
+    data = generate_market(uni, 3, 6)
+    iid = data.ids[0]
+    p = _price_csv(tmp_path / "dup.csv", data.prices, data.ids, f"\n300,{iid},999999")
+    with pytest.raises(InputError, match="duplicate"):
+        load_prices_csv(p, uni, 6)
+
+
+def test_csv_stale_prices_and_implausible_jumps_are_untradable(tmp_path: Path) -> None:
+    uni = load_universe(DATA / "instruments.json")
+    data = generate_market(uni, 3, 6)
+    px = data.prices.copy()
+    px[300:320, 0] = px[300, 0]  # frozen feed: 20 identical closes
+    px[310, 1] = px[309, 1] * 1000  # one-day spike, back to normal the next day
+    p = _price_csv(tmp_path / "q.csv", px, data.ids)
+    q = PriceQuality(stale_days=5, max_log_jump=0.9)
+    got = load_prices_csv(p, uni, 6, q).prices
+    # The first `stale_days` identical closes are plausible; the rest are stale.
+    assert np.isfinite(got[300:305, 0]).all()
+    assert np.isnan(got[305:320, 0]).all()
+    assert np.isfinite(got[320, 0])
+    # The spike is untradable; the next day is judged against the last accepted close.
+    assert np.isnan(got[310, 1])
+    assert np.isfinite(got[309, 1]) and np.isfinite(got[311, 1])
+    # Thresholds are configurable: loose settings keep everything.
+    loose = load_prices_csv(p, uni, 6, PriceQuality(stale_days=100, max_log_jump=10.0)).prices
+    assert np.isfinite(loose[300:320, 0]).all() and np.isfinite(loose[310, 1])
+
+
+def test_price_quality_defaults_do_not_reject_stress_scenarios() -> None:
+    """Every scenario shock (crash x0.65, gap x1.6, rate shock, halt), alone and combined,
+    must survive the default filter: no extra cell may be marked untradable."""
+    uni = load_universe(DATA / "instruments.json")
+    clients = load_clients(DATA / "clients.json", uni)
+    for seed in (1, 42, 99):
+        data = generate_market(uni, seed, 24)
+        for names in [(s,) for s in SCENARIOS] + [SCENARIOS]:
+            px = scenarios.apply(names, data, clients, uni.instruments).data.prices
+            cleaned = apply_price_quality(px, PriceQuality())
+            assert int(np.isnan(cleaned).sum()) == int(np.isnan(px).sum()), (seed, names)

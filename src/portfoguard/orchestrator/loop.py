@@ -36,6 +36,7 @@ from portfoguard.domain.types import Client, CostModel, Instrument, Snapshot
 from portfoguard.execution.engine import Conn, deposit, load_state, submit_basket
 from portfoguard.market.loader import (
     MarketData,
+    PriceQuality,
     generate_market,
     load_clients,
     load_prices_csv,
@@ -62,6 +63,7 @@ class RunConfig:
     workers: int = 1
     client_order: str = "sorted"  # or "shuffled" (I11 test)
     disabled_rules: frozenset[str] = frozenset()  # mutation test only
+    price_quality: PriceQuality = field(default_factory=PriceQuality)  # --prices CSV only
     label: str = "run"
     rf_annual: float = 0.06
 
@@ -75,7 +77,14 @@ class RunConfig:
             "allocator": self.allocator,
             "scenarios": list(self.scenarios),
             "disabled_rules": sorted(self.disabled_rules),
-        }
+        } | (
+            {
+                "stale_days": self.price_quality.stale_days,
+                "max_log_jump": self.price_quality.max_log_jump,
+            }
+            if self.prices
+            else {}
+        )
 
 
 @dataclass
@@ -228,7 +237,7 @@ def _setup(conn: Conn, cfg: RunConfig) -> World:
     universe = load_universe(cfg.instruments)
     clients = load_clients(cfg.clients, universe)
     data = (
-        load_prices_csv(cfg.prices, universe, cfg.periods)
+        load_prices_csv(cfg.prices, universe, cfg.periods, cfg.price_quality)
         if cfg.prices
         else generate_market(universe, cfg.seed, cfg.periods)
     )
