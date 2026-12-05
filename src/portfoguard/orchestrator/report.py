@@ -98,7 +98,14 @@ def build_report(
         },
         "activity": {
             k: t[k]
-            for k in ("baskets", "approved", "rejected", "cure_baskets", "rejections_by_rule")
+            for k in (
+                "baskets",
+                "approved",
+                "rejected",
+                "cure_baskets",
+                "solver_fallbacks",
+                "rejections_by_rule",
+            )
         },
         "portfolio_median": {k: _median(v) for k, v in sorted(col.items()) if k != "final_nav"},
         "run_hash": run_hash,
@@ -127,7 +134,7 @@ def render(report: Mapping[str, Any]) -> str:
         f"  verifier clean         : {c['verifier_clean']}",
         "ACTIVITY",
         f"  baskets {a['baskets']}  approved {a['approved']}  rejected {a['rejected']}"
-        f"  cure {a['cure_baskets']}",
+        f"  cure {a['cure_baskets']}  solver fallbacks (held) {a['solver_fallbacks']}",
         f"  rejections by rule: {a['rejections_by_rule']}",
         "PORTFOLIOS (median across clients)",
         f"  invested ratio {m.get('invested_ratio')}  tracking error {m.get('tracking_error')}"

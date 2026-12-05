@@ -1,6 +1,6 @@
 """Constrained tracking optimiser (SLSQP, ~20 variables).
 
-min (w-s)'(S + eta*I)(w-s) + kappa * sum sqrt((w-w0)^2 + eps)
+min (w-s)'(S + eta*I)(w-s) + zeta*(sum w - sum s)^2 + kappa * sum sqrt((w-w0)^2 + eps)
 s.t. lo_i <= w_i <= hi_i ; sum(w) <= invest_max ; group sums <= caps ; w'Sw <= vol_cap^2
 Cash is 1 - sum(w). The smoothed absolute value keeps the turnover penalty differentiable.
 All inputs and outputs are floats; callers convert at the boundary.
@@ -18,6 +18,7 @@ from scipy.optimize import minimize
 FloatArray = NDArray[np.float64]
 ETA = 0.05
 KAPPA = 0.002
+ZETA = 1.0  # weight of the cash-tracking term
 EPS = 1e-8
 FEAS_TOL = 1e-7
 
@@ -49,14 +50,22 @@ def solve(p: Problem) -> FloatArray | None:
     n = p.s.shape[0]
     q = p.cov + ETA * np.eye(n)
 
+    # Cash is tracked too: (invested - strategic invested)^2. Without it, a binding volatility
+    # ceiling scales every weight toward cash instead of substituting low-vol suitable assets.
+    s_inv = float(p.s.sum())
+
     def f(w: FloatArray) -> float:
         d = w - p.s
         t = w - p.w0
-        return float(d @ q @ d + KAPPA * np.sqrt(t * t + EPS).sum())
+        gap = w.sum() - s_inv
+        return float(d @ q @ d + ZETA * gap * gap + KAPPA * np.sqrt(t * t + EPS).sum())
 
     def g(w: FloatArray) -> FloatArray:
         t = w - p.w0
-        return np.asarray(2 * q @ (w - p.s) + KAPPA * t / np.sqrt(t * t + EPS), dtype=np.float64)
+        gap = w.sum() - s_inv
+        return np.asarray(
+            2 * q @ (w - p.s) + 2 * ZETA * gap + KAPPA * t / np.sqrt(t * t + EPS), dtype=np.float64
+        )
 
     cons: list[dict[str, object]] = [
         {"type": "ineq", "fun": lambda w: p.invest_max - w.sum(), "jac": lambda w: -np.ones(n)},

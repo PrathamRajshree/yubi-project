@@ -63,6 +63,28 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if report["compliance"]["verifier_clean"] else 1
 
 
+def cmd_diagnose_cash(args: argparse.Namespace) -> int:
+    import uuid
+
+    from portfoguard.db.conn import connect
+    from portfoguard.market.loader import generate_market, load_clients, load_universe
+    from portfoguard.orchestrator.diagnose import diagnose, render
+    from portfoguard.orchestrator.loop import run_simulation
+
+    cfg = _run_config(args)
+    report = run_simulation(cfg, database_url())  # type: ignore[arg-type]
+    uni = load_universe(Path(args.instruments))
+    clients = load_clients(Path(args.clients), uni)
+    data = generate_market(uni, args.seed, args.periods)
+    with connect() as conn:
+        d = diagnose(
+            conn, uuid.UUID(report["run_id"]), data, clients, uni.instruments, args.periods
+        )
+    print(f"reported median invested ratio: {report['portfolio_median']['invested_ratio']}")
+    print(render(d))
+    return 0
+
+
 def cmd_gen_clients(args: argparse.Namespace) -> int:
     from portfoguard.market.clients_gen import generate_clients
 
@@ -110,6 +132,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--label", default="run")
     run.add_argument("--json", default=None, help="also write the report as JSON")
     run.set_defaults(func=cmd_run)
+
+    diag = sub.add_parser("diagnose-cash", help="run once and break idle cash down by cause")
+    _add_run_args(diag)
+    diag.set_defaults(
+        func=cmd_diagnose_cash, allocator="optimizer", scenario=[], workers=1, label="diagnose"
+    )
 
     gen = sub.add_parser("gen-clients", help="generate a client book from profiles.json")
     gen.add_argument("--profiles", default=str(DATA / "profiles.json"))

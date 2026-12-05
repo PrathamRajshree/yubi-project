@@ -12,6 +12,7 @@ from portfoguard.compliance.exposure import excess, nav, unsuitable_reason, viol
 from portfoguard.domain.basket import apply_fills, plan_fills
 from portfoguard.domain.money import floor_units
 from portfoguard.domain.types import (
+    Limits,
     CostModel,
     Instrument,
     Mandate,
@@ -33,21 +34,98 @@ MIN_BUY_FRACTION = Decimal("0.002")  # skip buys below 0.2% of NAV: churn, not r
 def strategic_weights(
     mandate: Mandate, snapshot: Snapshot, instruments: Mapping[str, Instrument], period: int
 ) -> dict[str, Decimal]:
-    """Class targets spread equally over suitable, tradable instruments; unplaceable -> cash."""
-    out: dict[str, Decimal] = {}
+    """Feasible strategic weights by capped water-filling.
+
+    The invested budget is 1 - the mandate's cash target. Each suitable, tradable instrument of
+    a targeted class gets a base share (class target / members). Weight that cannot be placed,
+    because a class has no suitable instrument or an instrument, sector or class hits its cap
+    (minus buffer), flows to the other suitable instruments in proportion to their base. A second
+    pass lets allowed classes with a zero target absorb what is still left. Only what fits under
+    no cap anywhere stays in cash. No limit or suitability rule is relaxed: caps are inputs.
+    """
+    lim = mandate.limits
+    suitable = [
+        i
+        for i in sorted(instruments.values(), key=lambda x: x.id)
+        if i.id in snapshot.tradable
+        and i.asset_class in mandate.allowed_classes
+        and unsuitable_reason(i, mandate, period) is None
+    ]
+    budget = 1 - mandate.target_class_weights.get("cash", Decimal(0))
+    targeted: dict[str, Decimal] = {}
     for cls, target in sorted(mandate.target_class_weights.items()):
-        if cls == "cash" or target == 0 or cls not in mandate.allowed_classes:
-            continue
-        members = [
-            i.id
-            for i in sorted(instruments.values(), key=lambda x: x.id)
-            if i.asset_class == cls
-            and i.id in snapshot.tradable
-            and unsuitable_reason(i, mandate, period) is None
-        ]
-        for iid in members:
-            out[iid] = target / len(members)
-    return out
+        members = [i for i in suitable if i.asset_class == cls]
+        if cls != "cash" and target > 0 and members:
+            for i in members:
+                targeted[i.id] = target / len(members)
+    fallback = {i.id: Decimal(1) for i in suitable if i.id not in targeted}
+    weights: dict[str, Decimal] = {}
+    left = budget
+    for base in (targeted, fallback):
+        left = _water_fill(weights, base, left, lim, instruments)
+    return {k: v for k, v in sorted(weights.items()) if v > 0}
+
+
+def _water_fill(
+    weights: dict[str, Decimal],
+    base: Mapping[str, Decimal],
+    amount: Decimal,
+    lim: Limits,
+    instruments: Mapping[str, Instrument],
+) -> Decimal:
+    """Add up to `amount` to `weights`, proportional to `base`, under item and group caps.
+    Returns the amount that could not be placed. Deterministic: sorted iteration only."""
+    item_cap = lim.max_position - POS_BUFFER
+    eps = Decimal("1e-9")
+    active = {k for k, b in base.items() if b > 0}
+
+    def group_keys(iid: str) -> tuple[str, str]:
+        ins = instruments[iid]
+        return (f"SEC:{ins.sector}", f"CLS:{ins.asset_class}")
+
+    def group_cap(key: str) -> Decimal:
+        kind, name = key.split(":", 1)
+        cap = lim.max_sector if kind == "SEC" else lim.class_caps.get(name, Decimal(0))
+        return max(cap - GROUP_BUFFER, Decimal(0))
+
+    for _ in range(100):
+        if amount <= eps or not active:
+            break
+        used: dict[str, Decimal] = {}
+        for k, w in weights.items():
+            for g in group_keys(k):
+                used[g] = used.get(g, Decimal(0)) + w
+        total_base = sum((base[k] for k in sorted(active)), Decimal(0))
+        add = {k: amount * base[k] / total_base for k in sorted(active)}
+        for k in sorted(add):
+            add[k] = min(add[k], item_cap - weights.get(k, Decimal(0)))
+        for g in sorted({g for k in add for g in group_keys(k)}):
+            members = [k for k in add if g in group_keys(k)]
+            want = sum((add[k] for k in members), Decimal(0))
+            room = group_cap(g) - used.get(g, Decimal(0))
+            if want > room:
+                scale = max(room, Decimal(0)) / want if want > 0 else Decimal(0)
+                for k in members:
+                    add[k] *= scale
+        placed = Decimal(0)
+        for k in sorted(add):
+            if add[k] > 0:
+                weights[k] = weights.get(k, Decimal(0)) + add[k]
+                placed += add[k]
+        amount -= placed
+        # Drop instruments that are full or whose sector/class is full.
+        for k in sorted(active):
+            full = item_cap - weights.get(k, Decimal(0)) <= eps or any(
+                group_cap(g)
+                - sum((w for j, w in weights.items() if g in group_keys(j)), Decimal(0))
+                <= eps
+                for g in group_keys(k)
+            )
+            if full:
+                active.discard(k)
+        if placed <= eps:
+            break
+    return amount
 
 
 def class_weights(
@@ -93,12 +171,23 @@ def target_weights(
     mandate: Mandate,
     instruments: Mapping[str, Instrument],
     period: int,
+    buffers: bool = True,
+    strategic: Mapping[str, Decimal] | None = None,
 ) -> dict[str, Decimal] | None:
-    """Optimiser target, or None if it fails (caller falls back to a cure or holds)."""
+    """Optimiser target, or None if it fails (caller falls back to a cure or holds).
+
+    `buffers=False` is for the idle-cash diagnosis only: it measures what the buffers cost.
+    """
+    pos_buf, grp_buf = (POS_BUFFER, GROUP_BUFFER) if buffers else (Decimal(0), Decimal(0))
+    vol_buf, reserve = (VOL_BUFFER, CASH_RESERVE) if buffers else (Decimal(1), Decimal(0))
     ids = list(snapshot.cov_ids)
     idx = {iid: k for k, iid in enumerate(ids)}
     lim = mandate.limits
-    s_dec = strategic_weights(mandate, snapshot, instruments, period)
+    s_dec = (
+        strategic
+        if strategic is not None
+        else strategic_weights(mandate, snapshot, instruments, period)
+    )
     w0_dec = current_weights(state, snapshot)
     n = len(ids)
     s = np.array([float(s_dec.get(i, 0)) for i in ids])
@@ -111,16 +200,14 @@ def target_weights(
         if i not in snapshot.tradable:
             lo[k] = hi[k] = w0[k]  # cannot trade it today: weight is fixed
         elif unsuitable_reason(ins, mandate, period) is None:
-            hi[k] = float(lim.max_position - POS_BUFFER)
+            hi[k] = float(lim.max_position - pos_buf)
     groups = []
     for key, cap in _group_caps(mandate, instruments).items():
         members = np.array([idx[i] for i in ids if _in_group(instruments[i], key)], dtype=np.intp)
         if members.size:
-            groups.append((members, float(cap - GROUP_BUFFER)))
+            groups.append((members, float(cap - grp_buf)))
     cov = np.array([[float(x) for x in row] for row in snapshot.cov])
-    prob = Problem(
-        s, w0, cov, lo, hi, float(1 - CASH_RESERVE), groups, float(lim.max_vol * VOL_BUFFER)
-    )
+    prob = Problem(s, w0, cov, lo, hi, float(1 - reserve), groups, float(lim.max_vol * vol_buf))
     w = solve(prob)
     if w is None:
         return None

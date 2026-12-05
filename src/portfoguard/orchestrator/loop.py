@@ -83,6 +83,7 @@ class ClientTally:
     approved: int = 0
     rejected: int = 0
     cure_baskets: int = 0
+    solver_fallbacks: int = 0
     rejections_by_rule: dict[str, int] = field(default_factory=dict)
 
 
@@ -143,7 +144,9 @@ def _client_period(
         approved = False
         if needs_rebalance(state, snap, mandate, w.instruments, p, changed):
             target = target_weights(state, snap, mandate, w.instruments, p)
-            if target is not None:
+            if target is None:
+                tally.solver_fallbacks += 1  # hold this period (cure below if in breach)
+            else:
                 lines = size_basket(state, target, snap, DEFAULT_COSTS)
                 approved = bool(lines) and submit(lines, "rebalance")
         if pre_v and not approved:
@@ -361,6 +364,7 @@ def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:
         "approved": sum(t.approved for t in tallies.values()),
         "rejected": sum(t.rejected for t in tallies.values()),
         "cure_baskets": sum(t.cure_baskets for t in tallies.values()),
+        "solver_fallbacks": sum(t.solver_fallbacks for t in tallies.values()),
         "passive_drift_events": sum(t.passive for t in tallies.values()),
         "uncured_breaches": sum(t.uncured for t in tallies.values()),
         "rejections_by_rule": dict(sorted(rules.items())),
