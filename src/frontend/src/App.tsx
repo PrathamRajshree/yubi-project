@@ -253,7 +253,7 @@ function Client({ runId, cid }: { runId: string; cid: string }) {
 // One line per agent message: what was proposed, objected to or decided.
 function summarise(m: Json): string {
   const b = m.body;
-  const lines = (ls: Json[] | undefined) => (ls ?? []).map((l: Json[]) => `${l[1]} ${l[2]} ${l[0]}`).join(", ");
+  const lines = (ls: Json[] | undefined) => (ls ?? []).map((l: Json) => `${l[1]} ${l[2]} ${l[0]}`).join(", ");
   if (m.kind === "proposal") {
     const r = b.revision ?? {};
     return `#${b.attempt}: ${lines(b.lines) || "nothing"}  (vol x${r.vol_scale ?? 1}, step ${r.step ?? 1}${r.freeze?.length ? `, frozen ${r.freeze.join(" ")}` : ""})`;
