@@ -347,3 +347,36 @@ def test_agent_exchange_is_logged_and_compliance_has_the_last_word(
             if (agent, kind) == ("compliance", "verdict") and ("allocation", "proposal") in kinds:
                 assert ("risk", "review") in kinds[:k]
     assert ag["negotiations"].get("approved", 0) == approved_rebalances
+
+
+def test_monitor_screen_changes_speed_not_results() -> None:
+    cfg = replace(BASE, scenarios=("equity_crash",), periods=12)
+    fast = run_simulation(cfg)
+    exact = run_simulation(replace(cfg, fast_screen=False))
+    assert fast["run_hash"] == exact["run_hash"]
+    assert fast["monitoring"] == exact["monitoring"]
+    assert fast["config"] == exact["config"]  # a performance switch, not part of the run
+
+
+# ---- Phase 4: return-gap attribution ----
+
+
+def test_return_gap_attribution_reconciles_on_a_real_run() -> None:
+    from portfoguard.orchestrator.attribution import attribute_run
+
+    cfg = replace(BASE, periods=6)
+    report = run_simulation(cfg)
+    att = attribute_run(cfg, report["run_id"])
+    assert att["clients"] == 50
+    for c in att["per_client"].values():
+        assert abs(sum(c["terms"].values()) - c["gap"]) < 1e-9
+    total = att["median_terms"]
+    assert total["costs"] <= 0
+    assert set(total) == {
+        "costs",
+        "idle_cash",
+        "implementation",
+        "vol_ceiling",
+        "limits_suitability",
+        "residual",
+    }

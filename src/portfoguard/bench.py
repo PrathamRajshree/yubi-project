@@ -155,6 +155,43 @@ def _throughput(writers: int, same_portfolio: bool, per_writer: int) -> dict[str
     }
 
 
+STAGES = {
+    # function name -> stage label, for the cProfile split of the 500-client run
+    "build_snapshot": "market agent: decision-day snapshots",
+    "build_day_snapshot": "market agent: day snapshots (monitor)",
+    "_valuations": "valuation + baselines",
+    "target_weights": "allocation agent: optimiser",
+    "review_basket": "risk agent: basket review",
+    "submit_basket": "execution + compliance kernel (one transaction)",
+    "evaluate": "  of which compliance kernel",
+    "_monitor_client": "daily monitor (incl. its cures)",
+    "excess": "exact limit check (Decimal), all callers",
+    "clear_days": "float pre-screen (monitor)",
+    "load_state": "portfolio state reads",
+    "_save_messages": "agent message log writes",
+    "verify_run": "independent verifier",
+}
+
+
+def _stage_profile(cfg: RunConfig) -> dict[str, Any]:
+    import cProfile
+    import pstats
+
+    pr = cProfile.Profile()
+    pr.enable()
+    run_simulation(cfg)
+    pr.disable()
+    st = pstats.Stats(pr)
+    out: dict[str, Any] = {}
+    for (f, _, fn), (_, calls, _, cum, _) in st.stats.items():  # type: ignore[attr-defined]
+        if fn in STAGES and "portfoguard" in f:
+            out[STAGES[fn]] = {"cum_s": round(cum, 2), "calls": calls}
+    return {
+        "profiled_total_s": round(st.total_tt, 2),  # type: ignore[attr-defined]
+        "stages": dict(sorted(out.items(), key=lambda kv: -kv[1]["cum_s"])),
+    }
+
+
 def run_bench(out: Path, reps: int, seeds: int, instruments: Path, clients: Path) -> int:
     ensure_schema(database_url())
     out.mkdir(parents=True, exist_ok=True)
@@ -207,13 +244,37 @@ def run_bench(out: Path, reps: int, seeds: int, instruments: Path, clients: Path
     with tempfile.TemporaryDirectory() as tmp:
         big = Path(tmp) / "clients500.json"
         big.write_text(json.dumps(generate_clients(clients.parent / "profiles.json", 500, 2026)))
-        dt500, rep500 = _timed(replace(base, clients=big))
+        big_cfg = replace(base, clients=big)
+        dt500, rep500 = _timed(big_cfg)
+        log(f"500x24: {dt500:.2f}s")
+        # Before/after for the one optimisation (the monitor's float pre-screen).
+        dt_exact, rep_exact = _timed(replace(big_cfg, fast_screen=False))
+        log(f"500x24 without screen: {dt_exact:.2f}s")
+        prof = _stage_profile(replace(big_cfg, fast_screen=False))
+        prof_fast = _stage_profile(big_cfg)
+        log("profiles done")
     res["sim_500x24"] = {
         "wall_s": round(dt500, 3),
         "stage_split_s": rep500["timings"],
         "verifier_clean": rep500["compliance"]["verifier_clean"],
+        "month_end_breaches": rep500["compliance"]["month_end_breaches"],
+        "optimisation": {
+            "change": "daily monitor: batched float pre-screen before the exact Decimal check",
+            "before_wall_s": round(dt_exact, 3),
+            "after_wall_s": round(dt500, 3),
+            "before_monitor_s": rep_exact["timings"]["monitor_s"],
+            "after_monitor_s": rep500["timings"]["monitor_s"],
+            "same_run_hash": rep_exact["run_hash"] == rep500["run_hash"],
+        },
+        "profile_before": prof,
+        "profile_after": prof_fast,
     }
-    log(f"500x24: {dt500:.2f}s")
+
+    from portfoguard.orchestrator.attribution import attribute_run
+
+    att = attribute_run(base, rep["run_id"])
+    res["attribution_seed42"] = {k: v for k, v in att.items() if k != "per_client"}
+    log("attribution done")
 
     res["execution_throughput"] = [
         _throughput(w, same, 40) for w in (1, 8, 32) for same in (False, True)
@@ -238,6 +299,11 @@ def run_bench(out: Path, reps: int, seeds: int, instruments: Path, clients: Path
                     )
                 },
                 "rejected": r["activity"]["rejected"],
+                "month_end_breaches": c["month_end_breaches"],
+                "monitor_detections": r["monitoring"]["detections"],
+                "monitor_added_turnover": r["monitoring"]["added_turnover"],
+                "risk_objections": r["agents"]["risk_objections"],
+                "excess_return_vs_bench": round(m["total_return"] - m["bench_return"], 6),
                 **m,
             }
         )
@@ -256,6 +322,26 @@ def run_bench(out: Path, reps: int, seeds: int, instruments: Path, clients: Path
             }
             for k in keys
         },
+    }
+    from portfoguard.quant.attribution import ci95
+
+    res["multi_seed"]["ci95"] = {
+        k: ci95([float(x[k]) for x in per_seed])
+        for k in (
+            "total_return",
+            "bench_return",
+            "bh_return",
+            "excess_return_vs_bench",
+            "excess_return_vs_bh",
+            "sharpe",
+            "bench_sharpe",
+            "ann_vol",
+            "max_drawdown",
+            "invested_ratio",
+            "tracking_error",
+            "month_end_breaches",
+            "monitor_added_turnover",
+        )
     }
     res["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
 
@@ -292,8 +378,10 @@ def render_md(r: dict[str, Any]) -> str:
         f"Stage split of last rep (s): {r['sim_50x24_stage_split_s']}",
         "",
         f"500 clients x 24 months: {r['sim_500x24']['wall_s']} s, verifier clean:"
-        f" {r['sim_500x24']['verifier_clean']}",
+        f" {r['sim_500x24']['verifier_clean']}, in breach at month end:"
+        f" {r['sim_500x24']['month_end_breaches']}",
         "",
+        *_profile_md(r["sim_500x24"]),
         f"Equity-crash scenario: {r['stress_equity_crash']['wall_s']} s"
         f" ({r['stress_equity_crash']['overhead_vs_median']}x median)",
         "",
@@ -343,6 +431,7 @@ def render_md(r: dict[str, Any]) -> str:
         ],
         "",
     ]
+    lines += _stats_md(r)
     return "\n".join(lines)
 
 
@@ -353,3 +442,64 @@ BASELINE_ROWS = (
     ("max drawdown", "max_drawdown", "bench_max_drawdown", "bh_max_drawdown"),
     ("annual turnover", "annual_turnover", "bench_annual_turnover", "bh_annual_turnover"),
 )
+
+
+def _profile_md(b: dict[str, Any]) -> list[str]:
+    o = b["optimisation"]
+    before, after = b["profile_before"]["stages"], b["profile_after"]["stages"]
+    return [
+        "## 500-client run: stage profile and the one optimisation",
+        "",
+        f"Change: {o['change']}. Wall {o['before_wall_s']} s -> {o['after_wall_s']} s;"
+        f" monitor stage {o['before_monitor_s']} s -> {o['after_monitor_s']} s;"
+        f" identical run hash: {o['same_run_hash']}.",
+        "",
+        "cProfile cumulative seconds (profiler overhead included; stages overlap, e.g. the"
+        " monitor contains its exact checks):",
+        "",
+        "| stage | before s | calls | after s | calls |",
+        "|---|---|---|---|---|",
+        *[
+            f"| {k} | {v['cum_s']} | {v['calls']} | {after.get(k, {}).get('cum_s', '-')} |"
+            f" {after.get(k, {}).get('calls', '-')} |"
+            for k, v in before.items()
+        ],
+        "",
+    ]
+
+
+def _stats_md(r: dict[str, Any]) -> list[str]:
+    ci = r["multi_seed"]["ci95"]
+    att = r["attribution_seed42"]
+    return [
+        f"## 95% confidence intervals across {r['multi_seed']['seeds']} market seeds",
+        "",
+        "Per seed: the median client's value. Student-t interval and seeded percentile"
+        " bootstrap (10,000 resamples) of the mean.",
+        "",
+        "| metric | mean | sd | t 95% CI | bootstrap 95% CI |",
+        "|---|---|---|---|---|",
+        *[
+            f"| {k} | {v['mean']} | {v['sd']} | [{v['t_lo']}, {v['t_hi']}] |"
+            f" [{v['boot_lo']}, {v['boot_hi']}] |"
+            for k, v in ci.items()
+        ],
+        "",
+        "## Where the return gap to the rebalanced baseline comes from (seed 42)",
+        "",
+        f"{att['method']}; {att['clients']} clients. Sequential attribution: costs, then cash"
+        " above the baseline's, then implementation (drift band, whole units, buffers) against"
+        " a fresh optimiser target, then the volatility ceiling (target with vs without it),"
+        " then limits and suitability (target without the ceiling vs the baseline mix)."
+        " Counterfactual targets are never traded.",
+        "",
+        f"Median gap {att['median_gap']}, mean gap {att['mean_gap']}.",
+        "",
+        "| term | median across clients | mean across clients |",
+        "|---|---|---|",
+        *[
+            f"| {k} | {att['median_terms'][k]} | {att['mean_terms'][k]} |"
+            for k in att["median_terms"]
+        ],
+        "",
+    ]

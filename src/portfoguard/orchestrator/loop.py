@@ -47,6 +47,7 @@ from portfoguard.market.loader import (
 )
 from portfoguard.orchestrator import scenarios
 from portfoguard.orchestrator.negotiation import negotiate
+from portfoguard.orchestrator.screen import DayBlock, clear_days
 from portfoguard.verify.verifier import verify_run
 
 DEFAULT_COSTS = CostModel(Decimal("3"), Decimal("5"), Decimal("0"))
@@ -71,6 +72,7 @@ class RunConfig:
     label: str = "run"
     rf_annual: float = 0.06
     daily_monitor: bool = True  # check every trading day between decisions; cure breaches
+    fast_screen: bool = True  # float pre-screen in the monitor; speed only, excluded from hash
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -252,6 +254,7 @@ def _monitor_client(
     period: int,
     days: Sequence[Snapshot],
     tally: ClientTally,
+    block: DayBlock | None = None,
 ) -> None:
     """Daily monitor for one client between two decision days.
 
@@ -262,9 +265,13 @@ def _monitor_client(
     """
     mandate = client.mandate_at(period)
     state = load_state(conn, w.run_id, client.id)
-    for snap in days:
+    clear = clear_days(state, block, mandate, w.instruments, period) if block else None
+    for n, snap in enumerate(days):
         tally.mon_checked += 1
-        v = violations(excess(state, snap, mandate, w.instruments, period))
+        if clear is not None and clear[n]:
+            v: dict[Any, Any] = {}
+        else:
+            v = violations(excess(state, snap, mandate, w.instruments, period))
         if v:
             tally.mon_detections += 1
             log = MessageLog()
@@ -295,6 +302,8 @@ def _monitor_client(
                     tally.mon_cures_approved += 1
                     state = load_state(conn, w.run_id, client.id)
                     v = violations(excess(state, snap, mandate, w.instruments, period))
+                    if block is not None:  # holdings changed: re-screen the remaining days
+                        clear = clear_days(state, block, mandate, w.instruments, period)
                 else:
                     tally.rejected += 1
                     for c in res.failed_codes:
@@ -359,7 +368,8 @@ def _valuations(
     )
 
 
-def _setup(conn: Conn, cfg: RunConfig) -> World:
+def load_inputs(cfg: RunConfig) -> tuple[Any, Any]:
+    """Universe and the scenario-adjusted (data, clients, spread) of a run configuration."""
     universe = load_universe(cfg.instruments)
     clients = load_clients(cfg.clients, universe)
     data = (
@@ -367,7 +377,11 @@ def _setup(conn: Conn, cfg: RunConfig) -> World:
         if cfg.prices
         else generate_market(universe, cfg.seed, cfg.periods)
     )
-    ov = scenarios.apply(cfg.scenarios, data, clients, universe.instruments)
+    return universe, scenarios.apply(cfg.scenarios, data, clients, universe.instruments)
+
+
+def _setup(conn: Conn, cfg: RunConfig) -> World:
+    universe, ov = load_inputs(cfg)
     config = cfg.as_json() | {"universe": universe.digest, "data": ov.data.digest}
     chash = sha256(canonical(config))
     with conn.transaction():
@@ -543,11 +557,17 @@ def _run(
                     for d in range(decision_day(p) + 1, decision_day(p + 1))
                 ]
 
+                block = DayBlock.of(days) if cfg.fast_screen else None
+
                 def watch(
-                    k: int, days: list[Snapshot] = days, chunks: list[Any] = chunks, p: int = p
+                    k: int,
+                    days: list[Snapshot] = days,
+                    chunks: list[Any] = chunks,
+                    p: int = p,
+                    block: DayBlock | None = block,
                 ) -> None:
                     for _, c in chunks[k]:
-                        _monitor_client(conns[k], w, c, p, days, tallies[c.id])
+                        _monitor_client(conns[k], w, c, p, days, tallies[c.id], block)
 
                 if workers == 1:
                     watch(0)
