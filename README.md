@@ -20,8 +20,9 @@ make run
 
 This builds the image (Python service plus the React dashboard), starts PostgreSQL, runs
 50 clients × 24 months on the sample data, runs the independent verifier and prints the
-report and the total wall time. On the development machine the whole command, including the
-image build with cached base images, took 46 s; see `bench/RESULTS.md` for measured numbers.
+report and the total wall time. Measured on the development machine from a fresh clone:
+`docker compose build --no-cache` 40 s, then `make run` 12 s (simulation 4.7 s), 52 s in all.
+See `bench/RESULTS.md` for repeated measurements.
 
 `docker compose` is required, not a bare `docker run`, because the system needs PostgreSQL:
 row locks, constraints and triggers are part of the safety argument.
@@ -41,6 +42,26 @@ CLI options (inside the container, `portfoguard run --help`): `--seed`, `--perio
 `--scenario NAME` (repeatable: `equity_crash`, `rate_shock`, `single_name_gap`, `halt`,
 `spread_widening`, `mandate_tightening`), `--workers N`, `--json FILE`.
 The exit code is non-zero if the verifier finds any invariant violation.
+
+## Architecture
+
+A modular monolith in one Python package plus PostgreSQL; full detail in `docs/ARCHITECTURE.md`.
+
+- **Agents propose, they never write.** The market agent builds a point-in-time snapshot
+  (marks, tradable set, 252-day covariance shrunk 20% to the diagonal) from prices dated ≤ t.
+  The allocation agent turns each mandate into strategic weights (a capped water-fill over
+  suitable instruments) and solves a tracking problem with SLSQP under buffered position,
+  sector, class and volatility limits. The rogue allocator replaces it with random hostile baskets.
+- **The compliance kernel decides.** It imports only `domain/` and evaluates the *final*
+  post-basket state (rules R00–R20, fail-closed). It runs inside the execution transaction.
+- **Execution is the only writer**: one transaction per basket under the portfolio row lock.
+- **The database is a second guard**: `CHECK (cash >= 0, qty >= 0)`, unique idempotency keys,
+  a trigger that refuses fills without an approved decision, append-only ledger, audit and fills.
+- **The verifier is independent**: it may not import compliance, agents or execution
+  (import-linter). It replays the ledger and recomputes cash, quantities, every exposure limit,
+  suitability and the volatility ceiling (own covariance code in `quant/risk_check.py`), plus
+  the audit hash chain.
+- Money, prices and quantities are `Decimal`/integers; floats exist only in `quant/`.
 
 ## Execution flow (one client, one period)
 
@@ -86,6 +107,53 @@ tests/           unit/ invariants/ concurrency/ integration/
 data/            instruments.json, clients.json (50 mandates), profiles.json
 docs/            ARCHITECTURE, TESTING, DECISIONS, AI_LOG, DEFENSE
 ```
+
+## API (`make serve`, http://127.0.0.1:8000)
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | liveness |
+| `GET /api/v1/runs`, `GET /api/v1/runs/{id}` | runs and their status |
+| `GET /api/v1/runs/{id}/summary` | stored report, AUM and benchmark series |
+| `GET /api/v1/runs/{id}/portfolios[/{client}]` | per-client metrics; detail: mandate, holdings, NAV, breaches, decisions, trades |
+| `GET /api/v1/runs/{id}/rejections`, `/breaches?cls=`, `/audit/{client}` | rejected baskets by rule, breach events, audit chain |
+| `GET /api/v1/runs/{id}/verify` | rerun the independent verifier now |
+| `POST /api/v1/runs/{id}/orders` | manual basket; `Idempotency-Key` header required; same key + different payload → 409 |
+| `POST /api/v1/runs/{id}/halt`, `/resume` | kill switch (halted baskets are rejected with R18) |
+| `POST /api/v1/stress` | run scenarios against an unstressed same-seed twin |
+
+Request bodies are validated by pydantic; manual orders go through the same execution path
+and kernel as the agents. The dashboard (`src/frontend/`) computes nothing it displays as a fact.
+
+## Testing
+
+`make test` runs `pytest -v` in the dev image against a real PostgreSQL 17 container: no
+SQLite, no mocks for concurrency. Layout: `tests/unit/` (kernel rules at exact limit and
+limit + 1 unit, Hypothesis property test, inputs, quant, allocation water-fill, baselines),
+`tests/invariants/` (I6–I9 with fault injection after every write step),
+`tests/concurrency/` (64 threads: same idempotency key, competing buys, concurrent sells),
+`tests/integration/` (full runs, rogue allocator, mutation checks for disabled rules
+including the volatility rule, six scenarios, look-ahead, CSV input, out-of-sample book, API).
+`make lint` runs ruff, ruff format, mypy --strict and the import-linter contracts.
+
+## Benchmark methodology
+
+`make bench` (several minutes) writes `bench/results.json` and `bench/RESULTS.md`, including
+environment details (CPU, memory, cgroup limits, OS, PostgreSQL version and storage, Python,
+BLAS threads, git SHA). It measures:
+
+- 50 × 24 simulation wall time: one discarded warm-up, then 10 repetitions (median, p95, p99,
+  stdev) with a stage split; a 500-client run; an equity-crash run; peak RSS.
+- Execution throughput through the full engine (lock, kernel, fills, ledger, audit) with 1, 8
+  and 32 writers, on distinct portfolios and on one contended portfolio (p50/p95/p99 latency).
+- The rogue allocator over 50 × 24, with rejections by rule.
+- 30 market seeds: breach counts, invested ratio, tracking error, and return, volatility,
+  Sharpe, drawdown and turnover for the portfolio, a monthly-rebalanced baseline and a
+  buy-and-hold baseline. Baselines are frictionless and ignore horizon ageing and the
+  volatility ceiling, so they are references, not compliant alternatives. Sharpe from 24
+  monthly points is descriptive only.
+
+Run it with nothing else using the machine; numbers are from one laptop under WSL2.
 
 ## Invariants and where they are proved
 
@@ -136,6 +204,8 @@ under `/mnt/c/...` from WSL. A checkout on the Linux filesystem builds faster.
 
 ## Known limitations
 
-See the end of `SUBMISSION.md` and `docs/DECISIONS.md`: synthetic data only; the verifier does
-not re-check the volatility ceiling; halted assets' variance is understated; the median client
-holds a large cash share because unsuitable-class targets go to cash.
+See `SUBMISSION.md` and `docs/DECISIONS.md`: synthetic data only; halted assets' variance is
+understated; about 9.5% of NAV stays in cash (mandate cash targets plus weight with no suitable
+instrument, see D19); the portfolio trails both frictionless baselines on return and Sharpe
+while running lower volatility and drawdown; the verifier's covariance follows the same model
+specification as the kernel's, so it checks the implementation, not the model.

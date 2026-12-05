@@ -16,6 +16,12 @@ strategic weight with no suitable instrument or no room under any cap.
 | **mean invested ratio** | **0.5504** | 0.6685 | 0.6667 | **0.8152** |
 | **median invested ratio (report)** | **0.6268** | 0.8109 | 0.7627 | **0.9063** |
 
+Why 1,150 and not 1,200: the run makes decisions at periods 0-23 and values the book at
+period 24 (trading days 252 to 756, i.e. 504 days = 24 months; checked in the database:
+valuation periods 0-24, 1,250 rows). Period 0 is excluded from the diagnosis because every
+client starts 100% in cash before its first basket, so idle cash there measures the starting
+point, not the allocator. Periods 1-23 x 50 clients = 1,150.
+
 Adding instruments changes the seeded market paths, so columns 3-4 are not on the same price
 path as columns 1-2. Solver fallbacks (optimiser failed, portfolio held that period) are now
 counted in the run report.
