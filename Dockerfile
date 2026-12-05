@@ -18,6 +18,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
+COPY data ./data
 
 # ---- dev: adds test and lint tools; used by `make test` and `make lint` ----
 FROM builder AS dev
@@ -34,6 +35,7 @@ FROM ${PYTHON_IMAGE} AS runtime
 RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/data /app/data
 # Fixed hash seed and single-threaded BLAS: part of the determinism guarantee (ARCHITECTURE section 7).
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \

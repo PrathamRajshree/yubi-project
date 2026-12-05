@@ -1,27 +1,22 @@
-"""Command-line entry point.
-
-M0 scope: `portfoguard run` only proves the container can reach PostgreSQL.
-The simulation replaces this body in M4.
-"""
+"""Command-line entry point: run, gen-clients, serve, bench."""
 
 from __future__ import annotations
 
 import argparse
-import os
+import json
 import sys
+import time
 from collections.abc import Sequence
+from pathlib import Path
 
 import psycopg
 
 from portfoguard import __version__
+from portfoguard.db.conn import database_url
 
-
-def database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        # Fail loudly: a silent default could point tests at the wrong database.
-        raise SystemExit("DATABASE_URL is not set")
-    return url
+DATA = Path(__file__).resolve().parents[2] / "data"
+if not DATA.exists():  # installed (non-editable) layout inside the image
+    DATA = Path("/app/data")
 
 
 def server_version(url: str) -> str:
@@ -32,19 +27,109 @@ def server_version(url: str) -> str:
     return str(row[0])
 
 
-def cmd_run(_: argparse.Namespace) -> int:
-    version = server_version(database_url())
-    print(f"PortfoGuard {__version__}: database reachable (PostgreSQL {version})")
-    print("M0 skeleton only: simulation not implemented yet.")
+def _run_config(args: argparse.Namespace) -> object:
+    from portfoguard.orchestrator.loop import RunConfig
+
+    return RunConfig(
+        instruments=Path(args.instruments),
+        clients=Path(args.clients),
+        seed=args.seed,
+        periods=args.periods,
+        prices=Path(args.prices) if args.prices else None,
+        allocator=args.allocator,
+        scenarios=tuple(args.scenario),
+        workers=args.workers,
+        label=args.label,
+    )
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    from portfoguard.market.loader import InputError
+    from portfoguard.orchestrator.loop import run_simulation
+    from portfoguard.orchestrator.report import render
+
+    url = database_url()
+    t0 = time.perf_counter()
+    try:
+        report = run_simulation(_run_config(args), url)  # type: ignore[arg-type]
+    except InputError as e:
+        print(f"input error: {e}", file=sys.stderr)
+        return 2
+    print(render(report))
+    print(f"simulation wall time: {time.perf_counter() - t0:.1f}s")
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, indent=2, sort_keys=True))
+    # Invariant failures fail the command; passive drift is reported, not fatal.
+    return 0 if report["compliance"]["verifier_clean"] else 1
+
+
+def cmd_gen_clients(args: argparse.Namespace) -> int:
+    from portfoguard.market.clients_gen import generate_clients
+
+    book = generate_clients(Path(args.profiles), args.n, args.seed)
+    Path(args.out).write_text(json.dumps(book, indent=1) + "\n")
+    print(f"wrote {args.n} clients to {args.out}")
     return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from portfoguard.api.app import create_app
+
+    uvicorn.run(create_app(database_url()), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    from portfoguard.bench import run_bench
+
+    return run_bench(
+        Path(args.out), args.reps, args.seeds, Path(args.instruments), Path(args.clients)
+    )
+
+
+def _add_run_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--instruments", default=str(DATA / "instruments.json"))
+    p.add_argument("--clients", default=str(DATA / "clients.json"))
+    p.add_argument("--prices", default=None, help="CSV day,instrument_id,close (else generated)")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--periods", type=int, default=24)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="portfoguard")
     parser.add_argument("--version", action="version", version=f"portfoguard {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
+
     run = sub.add_parser("run", help="run the end-to-end simulation")
+    _add_run_args(run)
+    run.add_argument("--allocator", choices=("optimizer", "rogue"), default="optimizer")
+    run.add_argument("--scenario", action="append", default=[])
+    run.add_argument("--workers", type=int, default=1)
+    run.add_argument("--label", default="run")
+    run.add_argument("--json", default=None, help="also write the report as JSON")
     run.set_defaults(func=cmd_run)
+
+    gen = sub.add_parser("gen-clients", help="generate a client book from profiles.json")
+    gen.add_argument("--profiles", default=str(DATA / "profiles.json"))
+    gen.add_argument("--n", type=int, default=50)
+    gen.add_argument("--seed", type=int, default=2026)
+    gen.add_argument("--out", default=str(DATA / "clients.json"))
+    gen.set_defaults(func=cmd_gen_clients)
+
+    serve = sub.add_parser("serve", help="serve API and dashboard")
+    serve.add_argument("--host", default="0.0.0.0")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.set_defaults(func=cmd_serve)
+
+    bench = sub.add_parser("bench", help="benchmarks -> bench/results.json, bench/RESULTS.md")
+    bench.add_argument("--out", default="bench")
+    bench.add_argument("--reps", type=int, default=10)
+    bench.add_argument("--seeds", type=int, default=30)
+    bench.add_argument("--instruments", default=str(DATA / "instruments.json"))
+    bench.add_argument("--clients", default=str(DATA / "clients.json"))
+    bench.set_defaults(func=cmd_bench)
     return parser
 
 

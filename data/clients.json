@@ -1,0 +1,2013 @@
+{
+ "dataset": "generated-n50-seed2026",
+ "clients": [
+  {
+   "id": "C001",
+   "name": "Client 001 (aggressive)",
+   "capital": "12978306.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C002",
+   "name": "Client 002 (growth)",
+   "capital": "2420100.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C003",
+   "name": "Client 003 (moderate)",
+   "capital": "12899480.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C004",
+   "name": "Client 004 (growth)",
+   "capital": "25000.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C005",
+   "name": "Client 005 (conservative)",
+   "capital": "8902785.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C006",
+   "name": "Client 006 (moderate)",
+   "capital": "13433960.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C007",
+   "name": "Client 007 (moderate)",
+   "capital": "10810015.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C008",
+   "name": "Client 008 (growth)",
+   "capital": "18962985.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy",
+      "financials",
+      "precious_metals",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C009",
+   "name": "Client 009 (moderate)",
+   "capital": "6727165.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C010",
+   "name": "Client 010 (conservative)",
+   "capital": "14166397.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C011",
+   "name": "Client 011 (moderate)",
+   "capital": "9290592.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C012",
+   "name": "Client 012 (growth)",
+   "capital": "8693768.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C013",
+   "name": "Client 013 (conservative)",
+   "capital": "17530386.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [
+      "energy",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C014",
+   "name": "Client 014 (growth)",
+   "capital": "3905908.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C015",
+   "name": "Client 015 (aggressive)",
+   "capital": "7485508.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C016",
+   "name": "Client 016 (moderate)",
+   "capital": "18949036.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "equity"
+     ],
+     "banned_sectors": [
+      "energy"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C017",
+   "name": "Client 017 (aggressive)",
+   "capital": "3625349.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C018",
+   "name": "Client 018 (conservative)",
+   "capital": "7522252.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "precious_metals",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C019",
+   "name": "Client 019 (conservative)",
+   "capital": "10083924.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C020",
+   "name": "Client 020 (growth)",
+   "capital": "18408738.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C021",
+   "name": "Client 021 (conservative)",
+   "capital": "15847461.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C022",
+   "name": "Client 022 (aggressive)",
+   "capital": "9747672.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C023",
+   "name": "Client 023 (conservative)",
+   "capital": "8355252.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C024",
+   "name": "Client 024 (moderate)",
+   "capital": "1090879.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C025",
+   "name": "Client 025 (growth)",
+   "capital": "13537559.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C026",
+   "name": "Client 026 (moderate)",
+   "capital": "18812687.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C027",
+   "name": "Client 027 (growth)",
+   "capital": "17683130.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C028",
+   "name": "Client 028 (aggressive)",
+   "capital": "2798068.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C029",
+   "name": "Client 029 (moderate)",
+   "capital": "10849268.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C030",
+   "name": "Client 030 (growth)",
+   "capital": "13178238.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "equity"
+     ],
+     "banned_sectors": [
+      "precious_metals",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C031",
+   "name": "Client 031 (aggressive)",
+   "capital": "550892.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C032",
+   "name": "Client 032 (moderate)",
+   "capital": "2715940.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "precious_metals",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C033",
+   "name": "Client 033 (aggressive)",
+   "capital": "18331894.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C034",
+   "name": "Client 034 (moderate)",
+   "capital": "3003761.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "financials",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C035",
+   "name": "Client 035 (conservative)",
+   "capital": "9043827.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [
+      "financials",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C036",
+   "name": "Client 036 (moderate)",
+   "capital": "1340268.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C037",
+   "name": "Client 037 (growth)",
+   "capital": "13935451.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C038",
+   "name": "Client 038 (aggressive)",
+   "capital": "17139616.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [
+      "energy",
+      "tobacco"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C039",
+   "name": "Client 039 (aggressive)",
+   "capital": "3101374.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "equity"
+     ],
+     "banned_sectors": [
+      "financials"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C040",
+   "name": "Client 040 (aggressive)",
+   "capital": "13942814.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C041",
+   "name": "Client 041 (conservative)",
+   "capital": "6769552.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C042",
+   "name": "Client 042 (conservative)",
+   "capital": "11876688.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [
+      "energy",
+      "financials"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C043",
+   "name": "Client 043 (conservative)",
+   "capital": "14587982.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 120,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C044",
+   "name": "Client 044 (growth)",
+   "capital": "13307447.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 4,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.75",
+       "bond": "0.60",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.14",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.60",
+      "bond": "0.25",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C045",
+   "name": "Client 045 (aggressive)",
+   "capital": "4456777.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C046",
+   "name": "Client 046 (aggressive)",
+   "capital": "14137576.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 24,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C047",
+   "name": "Client 047 (moderate)",
+   "capital": "8213855.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 3,
+     "horizon_months": 84,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [],
+     "limits": {
+      "max_position": "0.15",
+      "max_sector": "0.30",
+      "class_caps": {
+       "equity": "0.55",
+       "bond": "0.80",
+       "commodity": "0.10",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.10",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.40",
+      "bond": "0.45",
+      "commodity": "0.05",
+      "real_estate": "0.05",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C048",
+   "name": "Client 048 (aggressive)",
+   "capital": "3961571.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 36,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C049",
+   "name": "Client 049 (conservative)",
+   "capital": "2559329.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 2,
+     "horizon_months": 60,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy",
+      "precious_metals"
+     ],
+     "limits": {
+      "max_position": "0.25",
+      "max_sector": "0.45",
+      "class_caps": {
+       "equity": "0.25",
+       "bond": "0.95",
+       "commodity": "0.10",
+       "real_estate": "0.05"
+      },
+      "max_vol": "0.06",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.15",
+      "bond": "0.70",
+      "commodity": "0.05",
+      "real_estate": "0.00",
+      "cash": "0.10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "C050",
+   "name": "Client 050 (aggressive)",
+   "capital": "17796736.00",
+   "mandates": [
+    {
+     "version": 1,
+     "effective_period": 0,
+     "risk_score": 5,
+     "horizon_months": 12,
+     "allowed_classes": [
+      "bond",
+      "commodity",
+      "equity",
+      "real_estate"
+     ],
+     "banned_sectors": [
+      "energy"
+     ],
+     "limits": {
+      "max_position": "0.12",
+      "max_sector": "0.35",
+      "class_caps": {
+       "equity": "0.90",
+       "bond": "0.40",
+       "commodity": "0.15",
+       "real_estate": "0.10"
+      },
+      "max_vol": "0.18",
+      "max_turnover": "1.00"
+     },
+     "target_class_weights": {
+      "equity": "0.75",
+      "bond": "0.10",
+      "commodity": "0.08",
+      "real_estate": "0.02",
+      "cash": "0.05"
+     }
+    }
+   ]
+  }
+ ]
+}

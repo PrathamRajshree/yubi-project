@@ -1,0 +1,160 @@
+"""Full 50-client x 24-month runs: I9 via the verifier, I11 determinism, rogue allocator,
+mutation check, stress scenarios, out-of-sample data."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from helpers import DATA
+from portfoguard.agents.market import build_snapshot
+from portfoguard.market.loader import generate_market, load_universe
+from portfoguard.orchestrator.loop import RunConfig, run_simulation
+
+BASE = RunConfig(instruments=DATA / "instruments.json", clients=DATA / "clients.json", seed=42)
+INVARIANTS = (
+    "trade_induced_breaches",
+    "unsuitable_trades",
+    "ledger_mismatches",
+    "negative_cash",
+    "oversells",
+    "duplicate_fills",
+    "unapproved_fills",
+    "audit_chain_breaks",
+)
+
+
+def _assert_invariants(report: dict[str, Any]) -> None:
+    c = report["compliance"]
+    assert {k: c[k] for k in INVARIANTS} == dict.fromkeys(INVARIANTS, 0), c["verifier_issues"]
+    assert c["verifier_clean"] is True
+
+
+@pytest.fixture(scope="module")
+def base_report() -> dict[str, Any]:
+    return run_simulation(BASE)
+
+
+def test_i9_full_run_50_clients_24_months_reconciles(base_report: dict[str, Any]) -> None:
+    assert base_report["clients"] == 50 and base_report["periods"] == 24
+    _assert_invariants(base_report)
+    assert base_report["compliance"]["uncured_at_end"] == 0
+    assert base_report["activity"]["approved"] > 0
+    # Not vacuous: the book is invested, not parked in cash.
+    assert base_report["portfolio_median"]["invested_ratio"] > 0.5
+
+
+def test_i11_same_seed_same_hash_shuffled_and_parallel(base_report: dict[str, Any]) -> None:
+    again = run_simulation(BASE)
+    shuffled = run_simulation(replace(BASE, client_order="shuffled"))
+    parallel = run_simulation(replace(BASE, workers=4))
+    h = base_report["run_hash"]
+    assert again["run_hash"] == shuffled["run_hash"] == parallel["run_hash"] == h
+    assert again["run_id"] != base_report["run_id"]  # distinct runs, identical results
+
+
+def test_i11_different_seed_different_hash(base_report: dict[str, Any]) -> None:
+    other = run_simulation(replace(BASE, seed=7, periods=6))
+    assert other["run_hash"] != base_report["run_hash"]
+    _assert_invariants(other)
+
+
+def test_rogue_allocator_full_run_cannot_breach() -> None:
+    report = run_simulation(replace(BASE, allocator="rogue"))
+    _assert_invariants(report)
+    a = report["activity"]
+    assert a["baskets"] == 50 * 24
+    assert a["rejected"] > a["baskets"] // 2  # most hostile baskets are refused
+    assert a["approved"] > 0  # and benign ones still execute: the kernel is not a wall
+
+
+def test_mutation_disabled_rule_is_caught_by_verifier() -> None:
+    """Disable the position, sector and suitability rules: the verifier must report breaches.
+    Proves the zero above is a measurement, not an artefact of a blind verifier."""
+    disabled = frozenset(
+        {
+            "R09_POSITION_LIMIT",
+            "R10_SECTOR_LIMIT",
+            "R06_BANNED_SECTOR",
+            "R07_RISK_RATING",
+            "R19_UNSUITABLE_HOLDING",
+        }
+    )
+    report = run_simulation(replace(BASE, allocator="rogue", periods=12, disabled_rules=disabled))
+    c = report["compliance"]
+    assert c["trade_induced_breaches"] + c["unsuitable_trades"] > 0
+    assert c["verifier_clean"] is False
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "equity_crash",
+        "single_name_gap",
+        "halt",
+        "mandate_tightening",
+        "rate_shock",
+        "spread_widening",
+    ],
+)
+def test_stress_scenarios_hold_invariants(scenario: str) -> None:
+    report = run_simulation(replace(BASE, scenarios=(scenario,), periods=14))
+    _assert_invariants(report)
+
+
+def test_combined_stress_reports_passive_drift() -> None:
+    report = run_simulation(
+        replace(BASE, scenarios=("equity_crash", "single_name_gap", "mandate_tightening"))
+    )
+    _assert_invariants(report)
+    assert report["compliance"]["passive_drift_events"] > 0
+
+
+def test_out_of_sample_universe_and_clients(tmp_path: Path) -> None:
+    """A renamed, reshuffled universe with different parameters and a new client book."""
+    from portfoguard.market.clients_gen import generate_clients
+
+    uni = json.loads((DATA / "instruments.json").read_text())
+    rng = np.random.default_rng(99)
+    for ins in uni["instruments"]:
+        ins["id"] = "OOS-" + ins["id"][::-1].replace("-", "")[:10].upper()
+        ins["annual_drift"] = round(float(rng.uniform(-0.05, 0.2)), 4)
+    uni["instruments"].reverse()
+    (tmp_path / "u.json").write_text(json.dumps(uni))
+    (tmp_path / "c.json").write_text(json.dumps(generate_clients(DATA / "profiles.json", 30, 5)))
+    report = run_simulation(
+        RunConfig(tmp_path / "u.json", tmp_path / "c.json", seed=1234, periods=12)
+    )
+    _assert_invariants(report)
+    assert report["clients"] == 30
+
+
+def test_no_look_ahead_snapshot_ignores_future_prices() -> None:
+    uni = load_universe(DATA / "instruments.json")
+    data = generate_market(uni, 42, 24)
+    s1 = build_snapshot(data, 5)
+    future = data.prices.copy()
+    future[s1.day + 1 :] *= 3.0
+    future[s1.day + 1 :, 0] = np.nan
+    s2 = build_snapshot(replace(data, prices=future), 5)
+    assert s1 == s2
+
+
+def test_csv_prices_input_and_bad_rows(tmp_path: Path) -> None:
+    uni = load_universe(DATA / "instruments.json")
+    data = generate_market(uni, 3, 6)
+    rows = ["day,instrument_id,close"]
+    for t in range(data.n_days):
+        for j, iid in enumerate(data.ids):
+            v = f"{data.prices[t, j]:.4f}"
+            if j == 1 and 300 <= t < 330:
+                v = ["0", "-1", "NaN", "abc", ""][t % 5]  # malformed closes -> untradable
+            rows.append(f"{t},{iid},{v}")
+    (tmp_path / "p.csv").write_text("\n".join(rows))
+    report = run_simulation(replace(BASE, prices=tmp_path / "p.csv", periods=6))
+    _assert_invariants(report)

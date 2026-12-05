@@ -1,0 +1,142 @@
+"""Run report, built from the database (so the API and CLI show the same numbers)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from typing import Any
+
+from portfoguard.execution.engine import Conn
+from portfoguard.quant import stats
+from portfoguard.verify.verifier import VerifyReport
+
+
+def _r(x: float, nd: int = 4) -> float:
+    return round(float(x), nd)
+
+
+def client_metrics(conn: Conn, run_id: uuid.UUID, rf_annual: float) -> dict[str, dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT client_id, period, nav, cash, bench_nav FROM valuation WHERE run_id=%s"
+        " ORDER BY client_id, period",
+        (run_id,),
+    ).fetchall()
+    traded = dict(
+        conn.execute(
+            "SELECT b.client_id, COALESCE(sum(f.notional),0) FROM fill f JOIN order_line ol"
+            " ON ol.id=f.order_line_id JOIN basket b ON b.id=ol.basket_id WHERE b.run_id=%s"
+            " AND b.period>0 GROUP BY b.client_id",
+            (run_id,),
+        ).fetchall()
+    )
+    series: dict[str, list[tuple[float, float, float]]] = {}
+    for cid, _, nav, cash, bench in rows:
+        series.setdefault(cid, []).append((float(nav), float(cash), float(bench)))
+    out = {}
+    for cid, s in sorted(series.items()):
+        navs = [x[0] for x in s]
+        benches = [x[2] for x in s]
+        r = [navs[k] / navs[k - 1] - 1 for k in range(1, len(navs))]
+        rb = [benches[k] / benches[k - 1] - 1 for k in range(1, len(benches))]
+        months = max(len(r), 1)
+        # Invested ratio averaged over decision days after the initial deployment.
+        inv = [1 - c / n for n, c, _ in s[1:] if n > 0] or [0.0]
+        avg_nav = sum(navs) / len(navs)
+        out[cid] = {
+            "total_return": _r(navs[-1] / navs[0] - 1),
+            "bench_return": _r(benches[-1] / benches[0] - 1),
+            "ann_vol": _r(stats.annualised_vol(r)),
+            "sharpe": _r(stats.sharpe(r, rf_annual), 3),
+            "max_drawdown": _r(stats.max_drawdown(navs)),
+            "tracking_error": _r(stats.tracking_error(r, rb)),
+            "invested_ratio": _r(sum(inv) / len(inv)),
+            "annual_turnover": _r(float(traded.get(cid, 0)) / avg_nav * 12 / months),
+            "final_nav": round(navs[-1], 2),
+        }
+    return out
+
+
+def _median(xs: list[float]) -> float:
+    return _r(stats.percentile(xs, 50))
+
+
+def build_report(
+    conn: Conn,
+    run_id: uuid.UUID,
+    cfg: Any,
+    tallies: Mapping[str, Any],
+    ver: VerifyReport,
+    run_hash: str,
+) -> dict[str, Any]:
+    from portfoguard.orchestrator.loop import tally_totals
+
+    per = client_metrics(conn, run_id, cfg.rf_annual)
+    col = {k: [m[k] for m in per.values()] for k in next(iter(per.values()))} if per else {}
+    open_end = conn.execute(
+        "SELECT count(*) FROM breach_event WHERE run_id=%s AND class='UNCURED' AND period=%s",
+        (run_id, cfg.periods - 1),
+    ).fetchone()
+    t = tally_totals(tallies)
+    return {
+        "config": cfg.as_json(),
+        "clients": len(per),
+        "periods": cfg.periods,
+        "compliance": {
+            "trade_induced_breaches": ver.trade_induced_breaches,
+            "unsuitable_trades": ver.unsuitable_buys,
+            "passive_drift_events": t["passive_drift_events"],
+            "uncured_breaches": t["uncured_breaches"],
+            "uncured_at_end": int(open_end[0]) if open_end else 0,
+            "ledger_mismatches": ver.ledger_mismatches,
+            "negative_cash": ver.negative_cash,
+            "oversells": ver.oversells,
+            "duplicate_fills": ver.duplicate_fills,
+            "unapproved_fills": ver.unapproved_fills,
+            "audit_chain_breaks": ver.audit_chain_breaks,
+            "verifier_clean": ver.clean,
+            "verifier_issues": ver.issues[:10],
+        },
+        "activity": {
+            k: t[k]
+            for k in ("baskets", "approved", "rejected", "cure_baskets", "rejections_by_rule")
+        },
+        "portfolio_median": {k: _median(v) for k, v in sorted(col.items()) if k != "final_nav"},
+        "run_hash": run_hash,
+    }
+
+
+def render(report: Mapping[str, Any]) -> str:
+    c = report["compliance"]
+    a = report["activity"]
+    m = report["portfolio_median"]
+    lines = [
+        "=" * 64,
+        f"PortfoGuard run  clients={report['clients']}  periods={report['periods']}"
+        f"  allocator={report['config']['allocator']}  seed={report['config']['seed']}",
+        f"scenarios: {', '.join(report['config']['scenarios']) or 'none'}",
+        "-" * 64,
+        "COMPLIANCE (verifier recomputes from ledger and raw prices)",
+        f"  trade-induced breaches : {c['trade_induced_breaches']}",
+        f"  unsuitable trades      : {c['unsuitable_trades']}",
+        f"  passive drift events   : {c['passive_drift_events']}",
+        f"  uncured breaches       : {c['uncured_breaches']}  (open at end: {c['uncured_at_end']})",
+        f"  ledger mismatches      : {c['ledger_mismatches']}",
+        f"  negative cash / oversell / duplicate / unapproved fills : {c['negative_cash']} /"
+        f" {c['oversells']} / {c['duplicate_fills']} / {c['unapproved_fills']}",
+        f"  audit chain breaks     : {c['audit_chain_breaks']}",
+        f"  verifier clean         : {c['verifier_clean']}",
+        "ACTIVITY",
+        f"  baskets {a['baskets']}  approved {a['approved']}  rejected {a['rejected']}"
+        f"  cure {a['cure_baskets']}",
+        f"  rejections by rule: {a['rejections_by_rule']}",
+        "PORTFOLIOS (median across clients)",
+        f"  invested ratio {m.get('invested_ratio')}  tracking error {m.get('tracking_error')}"
+        f"  total return {m.get('total_return')}  bench {m.get('bench_return')}",
+        f"  ann vol {m.get('ann_vol')}  sharpe {m.get('sharpe')} (descriptive, 24 points)"
+        f"  max DD {m.get('max_drawdown')}  turnover/yr {m.get('annual_turnover')}",
+        f"run hash: {report['run_hash']}",
+    ]
+    if "timings" in report:
+        lines.append(f"timings (s): {report['timings']}")
+    lines.append("=" * 64)
+    return "\n".join(lines)

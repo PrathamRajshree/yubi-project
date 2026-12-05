@@ -1,0 +1,27 @@
+{
+  "note": "Templates used only by `portfoguard gen-clients`; the run itself reads clients.json.",
+  "profiles": [
+    {"name": "conservative", "risk_score": 2, "max_position": "0.25", "max_sector": "0.45",
+     "class_caps": {"equity": "0.25", "bond": "0.95", "commodity": "0.10", "real_estate": "0.05"},
+     "max_vol": "0.06", "max_turnover": "1.00",
+     "targets": {"equity": "0.15", "bond": "0.70", "commodity": "0.05", "real_estate": "0.00", "cash": "0.10"}},
+    {"name": "moderate", "risk_score": 3, "max_position": "0.15", "max_sector": "0.30",
+     "class_caps": {"equity": "0.55", "bond": "0.80", "commodity": "0.10", "real_estate": "0.10"},
+     "max_vol": "0.10", "max_turnover": "1.00",
+     "targets": {"equity": "0.40", "bond": "0.45", "commodity": "0.05", "real_estate": "0.05", "cash": "0.05"}},
+    {"name": "growth", "risk_score": 4, "max_position": "0.12", "max_sector": "0.30",
+     "class_caps": {"equity": "0.75", "bond": "0.60", "commodity": "0.10", "real_estate": "0.10"},
+     "max_vol": "0.14", "max_turnover": "1.00",
+     "targets": {"equity": "0.60", "bond": "0.25", "commodity": "0.05", "real_estate": "0.05", "cash": "0.05"}},
+    {"name": "aggressive", "risk_score": 5, "max_position": "0.12", "max_sector": "0.35",
+     "class_caps": {"equity": "0.90", "bond": "0.40", "commodity": "0.15", "real_estate": "0.10"},
+     "max_vol": "0.18", "max_turnover": "1.00",
+     "targets": {"equity": "0.75", "bond": "0.10", "commodity": "0.08", "real_estate": "0.02", "cash": "0.05"}}
+  ],
+  "horizons_months": [12, 24, 36, 60, 84, 120],
+  "bannable_sectors": ["tobacco", "energy", "financials", "precious_metals"],
+  "optional_classes": ["commodity", "real_estate"],
+  "capital_min": 500000,
+  "capital_max": 20000000,
+  "tiny_capital": 25000
+}

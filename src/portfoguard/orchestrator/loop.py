@@ -1,0 +1,367 @@
+"""Orchestrator: runs the period workflow for every client.
+
+Per client and period: valuation -> passive breach detection -> allocation (or rogue) ->
+execution (compliance inside the transaction) -> cure fallback -> uncured detection.
+Clients are independent, so order and parallelism cannot change results: the run hash is
+built from per-client audit chains sorted by client id.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from portfoguard.agents.allocation import (
+    cure_basket,
+    needs_rebalance,
+    size_basket,
+    strategic_weights,
+    target_weights,
+)
+from portfoguard.agents.market import build_snapshot
+from portfoguard.agents.rogue import rogue_basket
+from portfoguard.compliance.exposure import excess, nav, violations
+from portfoguard.db.conn import connect, ensure_schema
+from portfoguard.domain.canonical import canonical, det_uuid, sha256
+from portfoguard.domain.money import money
+from portfoguard.domain.types import Client, CostModel, Instrument, Snapshot
+from portfoguard.execution.engine import Conn, deposit, load_state, submit_basket
+from portfoguard.market.loader import (
+    MarketData,
+    generate_market,
+    load_clients,
+    load_prices_csv,
+    load_universe,
+)
+from portfoguard.orchestrator import scenarios
+from portfoguard.verify.verifier import verify_run
+
+DEFAULT_COSTS = CostModel(Decimal("3"), Decimal("5"), Decimal("0"))
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    instruments: Path
+    clients: Path
+    seed: int = 42
+    periods: int = 24
+    prices: Path | None = None
+    allocator: str = "optimizer"  # or "rogue"
+    scenarios: tuple[str, ...] = ()
+    workers: int = 1
+    client_order: str = "sorted"  # or "shuffled" (I11 test)
+    disabled_rules: frozenset[str] = frozenset()  # mutation test only
+    label: str = "run"
+    rf_annual: float = 0.06
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "instruments": self.instruments.name,
+            "clients": self.clients.name,
+            "seed": self.seed,
+            "periods": self.periods,
+            "prices": self.prices.name if self.prices else None,
+            "allocator": self.allocator,
+            "scenarios": list(self.scenarios),
+            "disabled_rules": sorted(self.disabled_rules),
+        }
+
+
+@dataclass
+class ClientTally:
+    passive: int = 0
+    uncured: int = 0
+    baskets: int = 0
+    approved: int = 0
+    rejected: int = 0
+    cure_baskets: int = 0
+    rejections_by_rule: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class World:
+    run_id: uuid.UUID
+    cfg: RunConfig
+    instruments: dict[str, Instrument]
+    clients: tuple[Client, ...]
+    data: MarketData
+    spread: dict[int, Decimal]
+    strategic0: dict[str, dict[str, Decimal]]
+
+
+def _client_period(
+    conn: Conn, w: World, idx: int, client: Client, snap: Snapshot, tally: ClientTally
+) -> None:
+    p = snap.period
+    rid = w.run_id
+    mandate = client.mandate_at(p)
+    state = load_state(conn, rid, client.id)
+    pre_v = violations(excess(state, snap, mandate, w.instruments, p))
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO breach_event (run_id, client_id, period, class, rule_key, excess)"
+            " VALUES (%s,%s,%s,'PASSIVE',%s,%s)",
+            [(rid, client.id, p, f"{k[0]}:{k[1]}", v) for k, v in sorted(pre_v.items())],
+        )
+    tally.passive += len(pre_v)
+
+    def submit(lines: Sequence[Any], purpose: str) -> bool:
+        res = submit_basket(
+            conn,
+            run_id=rid,
+            client_id=client.id,
+            period=p,
+            purpose=purpose,
+            lines=lines,
+            snapshot=snap,
+            mandate=mandate,
+            instruments=w.instruments,
+            costs=DEFAULT_COSTS,
+            disabled_rules=w.cfg.disabled_rules,
+        )
+        tally.baskets += 1
+        if res.approved:
+            tally.approved += 1
+        else:
+            tally.rejected += 1
+            for c in res.failed_codes:
+                tally.rejections_by_rule[c] = tally.rejections_by_rule.get(c, 0) + 1
+        return res.approved
+
+    if w.cfg.allocator == "rogue":
+        submit(rogue_basket(w.cfg.seed, idx, p, sorted(w.instruments), state), "rogue")
+    else:
+        changed = p > 0 and client.mandate_at(p - 1).version != mandate.version
+        approved = False
+        if needs_rebalance(state, snap, mandate, w.instruments, p, changed):
+            target = target_weights(state, snap, mandate, w.instruments, p)
+            if target is not None:
+                lines = size_basket(state, target, snap, DEFAULT_COSTS)
+                approved = bool(lines) and submit(lines, "rebalance")
+        if pre_v and not approved:
+            lines = cure_basket(state, snap, mandate, w.instruments, p)
+            if lines:
+                tally.cure_baskets += 1
+                submit(lines, "cure")
+
+    post = load_state(conn, rid, client.id)
+    post_v = violations(excess(post, snap, mandate, w.instruments, p))
+    open_v = {k: v for k, v in post_v.items() if k in pre_v}
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO breach_event (run_id, client_id, period, class, rule_key, excess)"
+            " VALUES (%s,%s,%s,'UNCURED',%s,%s)",
+            [(rid, client.id, p, f"{k[0]}:{k[1]}", v) for k, v in sorted(open_v.items())],
+        )
+    tally.uncured += len(open_v)
+
+
+def _valuations(
+    conn: Conn,
+    w: World,
+    client: Client,
+    snap: Snapshot,
+    bench: dict[str, Decimal],
+    prev: Snapshot | None,
+) -> None:
+    """NAV at the decision day before trading, and a frictionless benchmark that holds the
+    period-0 strategic weights, rebalanced monthly."""
+    state = load_state(conn, w.run_id, client.id)
+    s = w.strategic0[client.id]
+    if prev is None:
+        bench[client.id] = client.capital
+    else:
+        r = sum(
+            (
+                wt * (snap.marks[i] / prev.marks[i] - 1)
+                for i, wt in s.items()
+                if i in snap.marks and i in prev.marks
+            ),
+            Decimal(0),
+        )
+        bench[client.id] = money(bench[client.id] * (1 + r))
+    conn.execute(
+        "INSERT INTO valuation (run_id, client_id, period, day, nav, cash, bench_nav)"
+        " VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        (
+            w.run_id,
+            client.id,
+            snap.period,
+            snap.day,
+            money(nav(state, snap.marks)),
+            state.cash,
+            bench[client.id],
+        ),
+    )
+
+
+def _setup(conn: Conn, cfg: RunConfig) -> World:
+    universe = load_universe(cfg.instruments)
+    clients = load_clients(cfg.clients, universe)
+    data = (
+        load_prices_csv(cfg.prices, universe, cfg.periods)
+        if cfg.prices
+        else generate_market(universe, cfg.seed, cfg.periods)
+    )
+    ov = scenarios.apply(cfg.scenarios, data, clients, universe.instruments)
+    config = cfg.as_json() | {"universe": universe.digest, "data": ov.data.digest}
+    chash = sha256(canonical(config))
+    with conn.transaction():
+        n = conn.execute("SELECT count(*) FROM run WHERE config->>'hash'=%s", (chash,)).fetchone()
+        attempt = int(n[0]) if n else 0
+        run_id = det_uuid("run", chash, attempt)
+        conn.execute(
+            "INSERT INTO run (id, label, seed, config, periods, status) VALUES"
+            " (%s,%s,%s,%s,%s,'running')",
+            (run_id, cfg.label, cfg.seed, canonical(config | {"hash": chash}), cfg.periods),
+        )
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO instrument VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                [
+                    (
+                        run_id,
+                        i.id,
+                        i.name,
+                        i.asset_class,
+                        i.sector,
+                        i.issuer,
+                        i.risk_rating,
+                        i.min_horizon_months,
+                    )
+                    for i in universe.instruments.values()
+                ],
+            )
+            cur.executemany(
+                "INSERT INTO client VALUES (%s,%s,%s,%s)",
+                [(run_id, c.id, c.name, c.capital) for c in ov.clients],
+            )
+            cur.executemany(
+                "INSERT INTO mandate_version VALUES (%s,%s,%s,%s,%s)",
+                [
+                    (run_id, c.id, m.version, m.effective_period, canonical(_mandate_json(m)))
+                    for c in ov.clients
+                    for m in c.mandates
+                ],
+            )
+        for c in ov.clients:
+            deposit(conn, run_id, c.id, c.capital)
+    snap0 = build_snapshot(ov.data, 0)
+    strategic0 = {
+        c.id: strategic_weights(c.mandate_at(0), snap0, universe.instruments, 0) for c in ov.clients
+    }
+    return World(run_id, cfg, universe.instruments, ov.clients, ov.data, ov.spread, strategic0)
+
+
+def _mandate_json(m: Any) -> dict[str, Any]:
+    lim = m.limits
+    return {
+        "version": m.version,
+        "effective_period": m.effective_period,
+        "risk_score": m.risk_score,
+        "horizon_months": m.horizon_months,
+        "allowed_classes": sorted(m.allowed_classes),
+        "banned_sectors": sorted(m.banned_sectors),
+        "limits": {
+            "max_position": lim.max_position,
+            "max_sector": lim.max_sector,
+            "class_caps": dict(sorted(lim.class_caps.items())),
+            "max_vol": lim.max_vol,
+            "max_turnover": lim.max_turnover,
+        },
+        "target_class_weights": dict(sorted(m.target_class_weights.items())),
+    }
+
+
+def run_hash(conn: Conn, run_id: uuid.UUID) -> str:
+    heads = conn.execute(
+        "SELECT DISTINCT ON (client_id) client_id, hash FROM audit_event WHERE run_id=%s"
+        " ORDER BY client_id, seq DESC",
+        (run_id,),
+    ).fetchall()
+    return sha256(canonical([[c, h] for c, h in sorted(heads)]))
+
+
+def run_simulation(cfg: RunConfig, url: str | None = None) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    ensure_schema(url)
+    timings: dict[str, float] = {}
+    with connect(url) as conn:
+        w = _setup(conn, cfg)
+        timings["setup_s"] = time.perf_counter() - t0
+        order = list(enumerate(w.clients))
+        if cfg.client_order == "shuffled":
+            rng = np.random.Generator(np.random.PCG64(cfg.seed + 1))
+            order = [order[k] for k in rng.permutation(len(order))]
+        tallies = {c.id: ClientTally() for c in w.clients}
+        bench: dict[str, Decimal] = {}
+        prev: Snapshot | None = None
+        workers = max(1, cfg.workers)
+        conns = [conn] + [connect(url) for _ in range(workers - 1)]
+        t_loop = time.perf_counter()
+        try:
+            for p in range(cfg.periods):
+                conn.execute("UPDATE run SET current_period=%s WHERE id=%s", (p, w.run_id))
+                snap = build_snapshot(w.data, p, w.spread.get(p, Decimal(1)))
+                for _, c in order:
+                    _valuations(conn, w, c, snap, bench, prev)
+                chunks = [order[k::workers] for k in range(workers)]
+
+                def work(k: int, snap: Snapshot = snap, chunks: list[Any] = chunks) -> None:
+                    for idx, c in chunks[k]:
+                        _client_period(conns[k], w, idx, c, snap, tallies[c.id])
+
+                if workers == 1:
+                    work(0)
+                else:
+                    with ThreadPoolExecutor(workers) as ex:
+                        list(ex.map(work, range(workers)))
+                prev = snap
+            final = build_snapshot(w.data, cfg.periods)
+            for _, c in order:
+                _valuations(conn, w, c, final, bench, prev)
+        finally:
+            for extra in conns[1:]:
+                extra.close()
+        timings["loop_s"] = time.perf_counter() - t_loop
+        t_v = time.perf_counter()
+        ver = verify_run(conn, w.run_id, w.data, {c.id: c for c in w.clients}, w.instruments)
+        timings["verify_s"] = time.perf_counter() - t_v
+        h = run_hash(conn, w.run_id)
+        from portfoguard.orchestrator.report import build_report
+
+        report = build_report(conn, w.run_id, cfg, tallies, ver, h)
+        timings["total_s"] = time.perf_counter() - t0
+        # Timings are reported but excluded from the hash and from the stored canonical report.
+        conn.execute(
+            "UPDATE run SET status='completed', run_hash=%s, report=%s,"
+            " current_period=%s WHERE id=%s",
+            (h, canonical(report), cfg.periods, w.run_id),
+        )
+        report["timings"] = {k: round(v, 3) for k, v in timings.items()}
+        report["run_id"] = str(w.run_id)
+        return report
+
+
+def tally_totals(tallies: Mapping[str, ClientTally]) -> dict[str, Any]:
+    rules: dict[str, int] = {}
+    for t in tallies.values():
+        for k, v in t.rejections_by_rule.items():
+            rules[k] = rules.get(k, 0) + v
+    return {
+        "baskets": sum(t.baskets for t in tallies.values()),
+        "approved": sum(t.approved for t in tallies.values()),
+        "rejected": sum(t.rejected for t in tallies.values()),
+        "cure_baskets": sum(t.cure_baskets for t in tallies.values()),
+        "passive_drift_events": sum(t.passive for t in tallies.values()),
+        "uncured_breaches": sum(t.uncured for t in tallies.values()),
+        "rejections_by_rule": dict(sorted(rules.items())),
+    }

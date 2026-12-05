@@ -21,7 +21,7 @@ run: ## build and run end to end on the sample data
 
 test: ## run the test suite against a real PostgreSQL
 	$(COMPOSE) --profile dev build test
-	$(DEV) pytest
+	$(DEV) pytest -v -p no:cacheprovider
 
 lint: ## ruff, formatting, mypy --strict and import boundaries
 	$(COMPOSE) --profile dev build test

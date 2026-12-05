@@ -1,0 +1,227 @@
+"""Independent verifier: the second line of defence.
+
+Recomputes from the ledger and raw prices only. Deliberately shares no code with the
+compliance kernel (import-linter enforces this): a bug copied into both would hide itself.
+Checks: ledger reconciliation, cash/qty non-negativity after every basket, fills only under
+approval, no duplicate fills, audit chain integrity, and trade-induced position, sector,
+class and suitability breaches. The volatility ceiling is not re-verified here (needs an
+independent covariance estimate; listed as a known gap).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_EVEN, Decimal
+from typing import Any
+
+import numpy as np
+
+from portfoguard.domain.canonical import GENESIS, chain_hash
+from portfoguard.domain.types import Client, Instrument
+from portfoguard.market.loader import DAYS_PER_PERIOD, WARMUP_DAYS, MarketData
+
+TICK = Decimal("0.0001")
+
+
+@dataclass
+class VerifyReport:
+    ledger_mismatches: int = 0
+    negative_cash: int = 0
+    oversells: int = 0
+    unapproved_fills: int = 0
+    duplicate_fills: int = 0
+    trade_induced_breaches: int = 0
+    unsuitable_buys: int = 0
+    audit_chain_breaks: int = 0
+    baskets_checked: int = 0
+    issues: list[str] = field(default_factory=list)
+
+    def note(self, msg: str) -> None:
+        if len(self.issues) < 50:
+            self.issues.append(msg)
+
+    @property
+    def clean(self) -> bool:
+        return not any(
+            (
+                self.ledger_mismatches,
+                self.negative_cash,
+                self.oversells,
+                self.unapproved_fills,
+                self.duplicate_fills,
+                self.trade_induced_breaches,
+                self.unsuitable_buys,
+                self.audit_chain_breaks,
+            )
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {k: v for k, v in self.__dict__.items()} | {"clean": self.clean}
+
+
+def _marks(data: MarketData, period: int) -> dict[str, Decimal]:
+    day = WARMUP_DAYS + period * DAYS_PER_PERIOD
+    out = {}
+    for j, iid in enumerate(data.ids):
+        col = data.prices[: day + 1, j]
+        ok = np.flatnonzero(np.isfinite(col) & (col > 0))
+        if ok.size:
+            out[iid] = Decimal(repr(float(col[ok[-1]]))).quantize(TICK, rounding=ROUND_HALF_EVEN)
+    return out
+
+
+def _limit_excess(
+    cash: Decimal,
+    qty: Mapping[str, int],
+    marks: Mapping[str, Decimal],
+    instruments: Mapping[str, Instrument],
+    client: Client,
+    period: int,
+) -> dict[str, Decimal]:
+    m = client.mandate_at(period)
+    value = {i: marks[i] * q for i, q in qty.items() if q}
+    total = cash + sum(value.values(), Decimal(0))
+    if total <= 0:
+        return {"nav": Decimal(1)} if value else {}
+    out: dict[str, Decimal] = {}
+    by_sector: dict[str, Decimal] = {}
+    by_class: dict[str, Decimal] = {}
+    for i, v in value.items():
+        w = v / total
+        ins = instruments[i]
+        out[f"pos:{i}"] = w - m.limits.max_position
+        by_sector[ins.sector] = by_sector.get(ins.sector, Decimal(0)) + w
+        by_class[ins.asset_class] = by_class.get(ins.asset_class, Decimal(0)) + w
+        unsuitable = (
+            ins.asset_class not in m.allowed_classes
+            or ins.sector in m.banned_sectors
+            or ins.risk_rating > m.risk_score
+            or ins.min_horizon_months > m.horizon_months - period
+        )
+        out[f"suit:{i}"] = w if unsuitable else -w
+    for s, w in by_sector.items():
+        out[f"sec:{s}"] = w - m.limits.max_sector
+    for c, w in by_class.items():
+        out[f"cls:{c}"] = w - m.limits.class_caps.get(c, Decimal(0))
+    return out
+
+
+def verify_run(
+    conn: Any,
+    run_id: uuid.UUID,
+    data: MarketData,
+    clients: Mapping[str, Client],
+    instruments: Mapping[str, Instrument],
+) -> VerifyReport:
+    rep = VerifyReport()
+    marks_cache: dict[int, dict[str, Decimal]] = {}
+
+    # Fills must sit under an APPROVE decision of the same basket; at most one per line.
+    rep.unapproved_fills = int(
+        conn.execute(
+            "SELECT count(*) FROM fill f JOIN order_line ol ON ol.id=f.order_line_id"
+            " JOIN basket b ON b.id=ol.basket_id JOIN compliance_decision d ON d.id=f.decision_id"
+            " WHERE b.run_id=%s AND (d.verdict<>'APPROVE' OR d.basket_id<>ol.basket_id"
+            " OR f.qty<>ol.qty)",
+            (run_id,),
+        ).fetchone()[0]
+    )
+    rep.duplicate_fills = int(
+        conn.execute(
+            "SELECT count(*) FROM (SELECT f.order_line_id FROM fill f JOIN order_line ol"
+            " ON ol.id=f.order_line_id JOIN basket b ON b.id=ol.basket_id WHERE b.run_id=%s"
+            " GROUP BY f.order_line_id HAVING count(*)>1) x",
+            (run_id,),
+        ).fetchone()[0]
+    )
+    rep.duplicate_fills += int(
+        conn.execute(
+            "SELECT count(*) FROM (SELECT ledger.fill_id FROM ledger_entry ledger WHERE run_id=%s"
+            " AND fill_id IS NOT NULL GROUP BY fill_id HAVING count(*)>1) x",
+            (run_id,),
+        ).fetchone()[0]
+    )
+
+    for cid in sorted(clients):
+        client = clients[cid]
+        rows = conn.execute(
+            "SELECT seq, period, type, instrument_id, cash_delta, qty_delta, basket_id"
+            " FROM ledger_entry WHERE run_id=%s AND client_id=%s ORDER BY seq",
+            (run_id, cid),
+        ).fetchall()
+        cash = Decimal(0)
+        qty: dict[str, int] = {}
+        i = 0
+        while i < len(rows):
+            basket = rows[i][6]
+            group = [rows[i]]
+            i += 1
+            while basket is not None and i < len(rows) and rows[i][6] == basket:
+                group.append(rows[i])
+                i += 1
+            if basket is None:  # deposit
+                cash += group[0][4]
+                continue
+            period = int(group[0][1])
+            marks = marks_cache.setdefault(period, _marks(data, period))
+            pre = _limit_excess(cash, qty, marks, instruments, client, period)
+            m = client.mandate_at(period)
+            for _, _, typ, iid, cd, qd, _ in group:
+                cash += cd
+                qty[iid] = qty.get(iid, 0) + int(qd)
+                ins = instruments.get(iid)
+                if typ == "BUY" and (
+                    ins is None
+                    or ins.asset_class not in m.allowed_classes
+                    or ins.sector in m.banned_sectors
+                    or ins.risk_rating > m.risk_score
+                    or ins.min_horizon_months > m.horizon_months - period
+                ):
+                    rep.unsuitable_buys += 1
+                    rep.note(f"{cid} p{period}: unsuitable buy {iid}")
+            rep.baskets_checked += 1
+            if cash < 0:
+                rep.negative_cash += 1
+                rep.note(f"{cid} p{period}: cash {cash}")
+            for iid2, q in sorted(qty.items()):
+                if q < 0:
+                    rep.oversells += 1
+                    rep.note(f"{cid} p{period}: {iid2} qty {q}")
+            post = _limit_excess(cash, qty, marks, instruments, client, period)
+            for key in sorted(set(pre) | set(post)):
+                before = max(pre.get(key, Decimal(0)), Decimal(0))
+                after = max(post.get(key, Decimal(0)), Decimal(0))
+                if after > before:
+                    rep.trade_induced_breaches += 1
+                    rep.note(f"{cid} p{period}: trade-induced {key} {before:.6f}->{after:.6f}")
+
+        port = conn.execute(
+            "SELECT cash FROM portfolio WHERE run_id=%s AND client_id=%s", (run_id, cid)
+        ).fetchone()
+        if port is None or port[0] != cash:
+            rep.ledger_mismatches += 1
+            rep.note(f"{cid}: cash {port and port[0]} != ledger {cash}")
+        held = dict(
+            conn.execute(
+                "SELECT instrument_id, qty FROM holding WHERE run_id=%s AND client_id=%s",
+                (run_id, cid),
+            ).fetchall()
+        )
+        for iid in sorted(set(held) | set(qty)):
+            if int(held.get(iid, 0)) != qty.get(iid, 0):
+                rep.ledger_mismatches += 1
+                rep.note(f"{cid}: {iid} holding {held.get(iid)} != ledger {qty.get(iid)}")
+
+        prev = GENESIS
+        for seq, payload, prev_hash, h in conn.execute(
+            "SELECT seq, payload, prev_hash, hash FROM audit_event WHERE run_id=%s AND"
+            " client_id=%s ORDER BY seq",
+            (run_id, cid),
+        ).fetchall():
+            if prev_hash != prev or chain_hash(prev, payload) != h:
+                rep.audit_chain_breaks += 1
+                rep.note(f"{cid}: audit chain broken at seq {seq}")
+            prev = h
+    return rep

@@ -1,0 +1,34 @@
+{
+  "dataset": "synthetic-in-v1",
+  "factors": {
+    "names": ["equity", "rates", "credit"],
+    "annual_vol_calm": [0.15, 0.04, 0.03],
+    "annual_vol_stress": [0.38, 0.08, 0.09],
+    "corr_calm": [[1.0, -0.2, 0.3], [-0.2, 1.0, 0.1], [0.3, 0.1, 1.0]],
+    "corr_stress": [[1.0, -0.5, 0.7], [-0.5, 1.0, 0.2], [0.7, 0.2, 1.0]],
+    "p_calm_to_stress": 0.004,
+    "p_stress_to_calm": 0.04
+  },
+  "instruments": [
+    {"id": "EQ-TECH-A", "name": "Tech Alpha Ltd", "asset_class": "equity", "sector": "technology", "issuer": "Tech Alpha", "risk_rating": 4, "min_horizon_months": 36, "annual_drift": 0.13, "idio_vol": 0.24, "betas": [1.2, 0.0, 0.1]},
+    {"id": "EQ-TECH-B", "name": "Byte Systems", "asset_class": "equity", "sector": "technology", "issuer": "Byte Systems", "risk_rating": 5, "min_horizon_months": 48, "annual_drift": 0.16, "idio_vol": 0.32, "betas": [1.4, 0.0, 0.2]},
+    {"id": "EQ-FIN-A", "name": "Union Bank Corp", "asset_class": "equity", "sector": "financials", "issuer": "Union Bank", "risk_rating": 4, "min_horizon_months": 36, "annual_drift": 0.11, "idio_vol": 0.20, "betas": [1.1, -0.3, 0.5]},
+    {"id": "EQ-FIN-B", "name": "Shield Insurance", "asset_class": "equity", "sector": "financials", "issuer": "Shield Insurance", "risk_rating": 3, "min_horizon_months": 24, "annual_drift": 0.09, "idio_vol": 0.16, "betas": [0.8, -0.2, 0.3]},
+    {"id": "EQ-ENE-A", "name": "Delta Energy", "asset_class": "equity", "sector": "energy", "issuer": "Delta Energy", "risk_rating": 4, "min_horizon_months": 36, "annual_drift": 0.10, "idio_vol": 0.26, "betas": [1.0, 0.1, 0.2]},
+    {"id": "EQ-CON-A", "name": "Home Staples", "asset_class": "equity", "sector": "consumer", "issuer": "Home Staples", "risk_rating": 3, "min_horizon_months": 24, "annual_drift": 0.08, "idio_vol": 0.14, "betas": [0.6, 0.0, 0.1]},
+    {"id": "EQ-HLT-A", "name": "Care Pharma", "asset_class": "equity", "sector": "healthcare", "issuer": "Care Pharma", "risk_rating": 3, "min_horizon_months": 24, "annual_drift": 0.09, "idio_vol": 0.18, "betas": [0.7, 0.0, 0.0]},
+    {"id": "EQ-IND-A", "name": "Steel Works", "asset_class": "equity", "sector": "industrials", "issuer": "Steel Works", "risk_rating": 4, "min_horizon_months": 36, "annual_drift": 0.10, "idio_vol": 0.22, "betas": [1.1, 0.1, 0.3]},
+    {"id": "EQ-TOB-A", "name": "Leaf Tobacco", "asset_class": "equity", "sector": "tobacco", "issuer": "Leaf Tobacco", "risk_rating": 3, "min_horizon_months": 24, "annual_drift": 0.07, "idio_vol": 0.15, "betas": [0.5, 0.0, 0.0]},
+    {"id": "ETF-EQ-IDX", "name": "Broad Market Index ETF", "asset_class": "equity", "sector": "diversified", "issuer": "Index Trust", "risk_rating": 3, "min_horizon_months": 12, "annual_drift": 0.10, "idio_vol": 0.03, "betas": [1.0, 0.0, 0.0]},
+    {"id": "ETF-EQ-DIV", "name": "Dividend Leaders ETF", "asset_class": "equity", "sector": "diversified", "issuer": "Yield Trust", "risk_rating": 3, "min_horizon_months": 12, "annual_drift": 0.08, "idio_vol": 0.05, "betas": [0.8, -0.1, 0.1]},
+    {"id": "BD-GOV-S", "name": "Govt Bond 2Y TR", "asset_class": "bond", "sector": "sovereign", "issuer": "Government", "risk_rating": 1, "min_horizon_months": 0, "annual_drift": 0.065, "idio_vol": 0.005, "betas": [0.0, -0.4, 0.0]},
+    {"id": "BD-GOV-L", "name": "Govt Bond 10Y TR", "asset_class": "bond", "sector": "sovereign", "issuer": "Government", "risk_rating": 2, "min_horizon_months": 12, "annual_drift": 0.07, "idio_vol": 0.01, "betas": [0.0, -1.6, 0.0]},
+    {"id": "BD-CORP-AAA", "name": "AAA Corporate TR", "asset_class": "bond", "sector": "corporate_credit", "issuer": "Prime Finance", "risk_rating": 2, "min_horizon_months": 6, "annual_drift": 0.075, "idio_vol": 0.01, "betas": [0.0, -0.8, 0.4]},
+    {"id": "BD-CORP-BBB", "name": "BBB Corporate TR", "asset_class": "bond", "sector": "corporate_credit", "issuer": "Mid Industrial", "risk_rating": 3, "min_horizon_months": 12, "annual_drift": 0.09, "idio_vol": 0.02, "betas": [0.1, -0.7, 1.0]},
+    {"id": "BD-PSU", "name": "PSU Bond TR", "asset_class": "bond", "sector": "public_sector", "issuer": "State Power", "risk_rating": 2, "min_horizon_months": 6, "annual_drift": 0.072, "idio_vol": 0.008, "betas": [0.0, -0.9, 0.2]},
+    {"id": "ETF-BD-LIQ", "name": "Liquid Debt ETF", "asset_class": "bond", "sector": "money_market", "issuer": "Liquid Trust", "risk_rating": 1, "min_horizon_months": 0, "annual_drift": 0.06, "idio_vol": 0.003, "betas": [0.0, -0.1, 0.0]},
+    {"id": "ETF-GOLD", "name": "Gold ETF", "asset_class": "commodity", "sector": "precious_metals", "issuer": "Bullion Trust", "risk_rating": 3, "min_horizon_months": 12, "annual_drift": 0.07, "idio_vol": 0.14, "betas": [-0.1, 0.3, 0.0]},
+    {"id": "ETF-SILVER", "name": "Silver ETF", "asset_class": "commodity", "sector": "precious_metals", "issuer": "Bullion Trust", "risk_rating": 4, "min_horizon_months": 24, "annual_drift": 0.07, "idio_vol": 0.26, "betas": [0.2, 0.3, 0.0]},
+    {"id": "ETF-REIT", "name": "Real Estate Trust ETF", "asset_class": "real_estate", "sector": "real_estate", "issuer": "Property Trust", "risk_rating": 3, "min_horizon_months": 24, "annual_drift": 0.085, "idio_vol": 0.15, "betas": [0.6, -0.8, 0.3]}
+  ]
+}

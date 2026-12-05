@@ -6,6 +6,12 @@ readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
     "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.0",
+    "numpy==2.3.5",
+    "scipy==1.16.3",
+    "pydantic==2.12.5",
+    "fastapi==0.123.9",
+    "uvicorn==0.38.0",
 ]
 
 [project.scripts]
@@ -18,6 +24,7 @@ dev = [
     "ruff==0.17.6",
     "mypy==2.4.1",
     "import-linter==2.17",
+    "httpx==0.28.1",
 ]
 
 # Build backend pinned to the same uv release as the lockfile tool, so the build is reproducible too.
@@ -43,6 +50,11 @@ strict = true
 python_version = "3.12"
 files = ["src", "tests"]
 mypy_path = "src"
+
+# SciPy ships no type stubs; scipy-stubs would be one more dependency for one call site.
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
 
 [tool.importlinter]
 root_package = "portfoguard"

@@ -1,6 +1,8 @@
 # AI assistance log (real incidents only)
 
-Tools used: Claude (design and planning). Add others as used.
+Tools used: Claude (design and planning); Claude Code (Claude Opus 5.5) for implementation.
 
 | Date | Tool | What was wrong | How it was found | Fix | Commit |
 |---|---|---|---|---|---|
+| 2026-12-06 | Claude Code | Execution engine applied every fill to `holding` with one `INSERT ... ON CONFLICT DO UPDATE SET qty = holding.qty + EXCLUDED.qty`. For a sell the proposed insert row carries a negative qty, and PostgreSQL evaluates `CHECK (qty >= 0)` on that row before resolving the conflict, so every approved sell aborted. | First end-to-end run: `CheckViolation: new row for relation "holding" violates check constraint "holding_qty_check"` on C001's first sell. The database-level guard caught it; no bad state was written (transaction rolled back). | Buys keep the upsert; sells use a plain `UPDATE ... SET qty = qty + delta` and fail if no row was updated. | see M1-M4 commit |
+| 2026-12-06 | Claude Code | Idempotent basket insert used `ON CONFLICT (run_id, idem_key) DO NOTHING`, but the basket id is a UUIDv5 of the same key, so it is also unique. Under a race the loser can hit `basket_pkey` first; `ON CONFLICT` with a named target only absorbs that one constraint, so the duplicate request raised `UniqueViolation` instead of returning the original result. | I5 concurrency test (64 threads, same key) failed intermittently: 3 of 6 repeated runs showed `duplicate key value violates unique constraint "basket_pkey"`. No duplicate fill was written (the error aborted the transaction), but the retry contract was broken. | Untargeted `ON CONFLICT DO NOTHING`, then load the original by key. Repeated test runs added to catch races. | see M1-M4 commit |
