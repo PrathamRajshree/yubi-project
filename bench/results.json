@@ -13,9 +13,9 @@
     "cgroup_cpu_max": "max 100000",
     "cgroup_memory_max": "max",
     "cpu_model": "AMD Ryzen 7 6800H with Radeon Graphics",
-    "git_sha": "1290aa9",
+    "git_sha": "697667c",
     "logical_cpus": 16,
-    "mem_total": "7741624 kB",
+    "mem_total": "7741628 kB",
     "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.36",
     "postgres": "17.7 (Debian 17.7-3.pgdg12+1)",
     "postgres_storage": "tmpfs (compose)",
@@ -24,90 +24,90 @@
   "execution_throughput": [
     {
       "baskets": 40,
-      "baskets_per_s": 322.5,
+      "baskets_per_s": 274.3,
       "latency_ms": {
-        "max": 8.2457,
-        "median": 2.678,
-        "min": 2.1861,
+        "max": 8.2848,
+        "median": 3.076,
+        "min": 2.3293,
         "n": 40,
-        "p95": 3.544,
-        "p99": 6.6083,
-        "stdev": 0.9725
+        "p95": 5.5027,
+        "p99": 7.2939,
+        "stdev": 1.1874
       },
       "same_portfolio": false,
       "writers": 1
     },
     {
       "baskets": 40,
-      "baskets_per_s": 351.3,
+      "baskets_per_s": 260.5,
       "latency_ms": {
-        "max": 7.3497,
-        "median": 2.3835,
-        "min": 2.1674,
+        "max": 10.0691,
+        "median": 3.3247,
+        "min": 2.3966,
         "n": 40,
-        "p95": 3.5335,
-        "p99": 6.534,
-        "stdev": 0.9278
+        "p95": 5.594,
+        "p99": 8.5464,
+        "stdev": 1.345
       },
       "same_portfolio": true,
       "writers": 1
     },
     {
       "baskets": 320,
-      "baskets_per_s": 283.4,
+      "baskets_per_s": 213.1,
       "latency_ms": {
-        "max": 51.6867,
-        "median": 27.465,
-        "min": 6.6498,
+        "max": 63.4775,
+        "median": 36.5296,
+        "min": 3.3294,
         "n": 320,
-        "p95": 32.8699,
-        "p99": 46.1429,
-        "stdev": 4.4926
+        "p95": 48.4984,
+        "p99": 58.3074,
+        "stdev": 6.7228
       },
       "same_portfolio": false,
       "writers": 8
     },
     {
       "baskets": 320,
-      "baskets_per_s": 354.9,
+      "baskets_per_s": 268.4,
       "latency_ms": {
-        "max": 49.5304,
-        "median": 20.3919,
-        "min": 10.1776,
+        "max": 69.9815,
+        "median": 27.4732,
+        "min": 14.6747,
         "n": 320,
-        "p95": 30.4228,
-        "p99": 40.3975,
-        "stdev": 4.1895
+        "p95": 39.4672,
+        "p99": 55.6479,
+        "stdev": 5.7749
       },
       "same_portfolio": true,
       "writers": 8
     },
     {
       "baskets": 1280,
-      "baskets_per_s": 292.2,
+      "baskets_per_s": 253.0,
       "latency_ms": {
-        "max": 199.132,
-        "median": 106.0361,
-        "min": 8.9939,
+        "max": 231.4443,
+        "median": 122.7397,
+        "min": 5.7815,
         "n": 1280,
-        "p95": 132.4229,
-        "p99": 182.055,
-        "stdev": 18.5911
+        "p95": 152.8067,
+        "p99": 200.7373,
+        "stdev": 20.043
       },
       "same_portfolio": false,
       "writers": 32
     },
     {
       "baskets": 1280,
-      "baskets_per_s": 353.3,
+      "baskets_per_s": 267.1,
       "latency_ms": {
-        "max": 1722.0093,
-        "median": 50.9648,
-        "min": 2.2913,
+        "max": 1932.2046,
+        "median": 64.8158,
+        "min": 2.6272,
         "n": 1280,
-        "p95": 210.9375,
-        "p99": 629.4116,
-        "stdev": 121.7186
+        "p95": 293.6892,
+        "p99": 691.2756,
+        "stdev": 145.8133
       },
       "same_portfolio": true,
       "writers": 32
@@ -1098,7 +1098,7 @@
       }
     }
   },
-  "peak_rss_mb": 114.4,
+  "peak_rss_mb": 116.7,
   "rogue_allocator": {
     "activity": {
       "approved": 60,
@@ -1137,17 +1137,17 @@
       "vol_ceiling_breaches": 0,
       "vol_ceiling_checks": 60
     },
-    "wall_s": 4.368
+    "wall_s": 5.006
   },
   "sim_500x24": {
     "stage_split_s": {
-      "loop_s": 41.963,
-      "setup_s": 0.463,
-      "total_s": 43.755,
-      "verify_s": 1.158
+      "loop_s": 49.519,
+      "setup_s": 0.471,
+      "total_s": 51.468,
+      "verify_s": 1.3
     },
     "verifier_clean": true,
-    "wall_s": 43.757
+    "wall_s": 51.472
   },
   "sim_50x24_report": {
     "activity": {
@@ -1198,19 +1198,19 @@
     "run_hash": "e204b1eca0e254e727ba4ccdcf9c9e41e1bd62d2c2cd9a25a2b234f46aa2d9a6"
   },
   "sim_50x24_stage_split_s": {
-    "loop_s": 4.457,
-    "setup_s": 0.078,
-    "total_s": 4.678,
-    "verify_s": 0.127
+    "loop_s": 4.875,
+    "setup_s": 0.08,
+    "total_s": 5.129,
+    "verify_s": 0.153
   },
   "sim_50x24_wall_s": {
-    "max": 4.9549,
-    "median": 4.744,
-    "min": 4.679,
+    "max": 5.3877,
+    "median": 5.198,
+    "min": 4.7542,
     "n": 10,
-    "p95": 4.9212,
-    "p99": 4.9481,
-    "stdev": 0.0895
+    "p95": 5.3752,
+    "p99": 5.3852,
+    "stdev": 0.2415
   },
   "stress_equity_crash": {
     "compliance": {
@@ -1230,7 +1230,7 @@
       "vol_ceiling_breaches": 0,
       "vol_ceiling_checks": 425
     },
-    "overhead_vs_median": 1.907,
-    "wall_s": 9.048
+    "overhead_vs_median": 2.038,
+    "wall_s": 10.594
   }
 }

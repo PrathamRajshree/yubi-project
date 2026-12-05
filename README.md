@@ -21,7 +21,7 @@ make run
 This builds the image (Python service plus the React dashboard), starts PostgreSQL, runs
 50 clients × 24 months on the sample data, runs the independent verifier and prints the
 report and the total wall time. Measured on the development machine from a fresh clone:
-`docker compose build --no-cache` 40 s, then `make run` 12 s (simulation 4.7 s), 52 s in all.
+`docker compose build --no-cache` 22 s, then `make run` 14 s (simulation 5.0 s), 36 s in all.
 See `bench/RESULTS.md` for repeated measurements.
 
 `docker compose` is required, not a bare `docker run`, because the system needs PostgreSQL:
@@ -32,7 +32,7 @@ row locks, constraints and triggers are part of the safety argument.
 | `make run` | build + full 50 × 24 run + verifier + report (timed) |
 | `make serve` | run once, then serve the API and dashboard at http://127.0.0.1:8000 |
 | `make attack` | full run with the rogue allocator (random hostile baskets) |
-| `make test` | full test suite (pytest -v) in a container against real PostgreSQL 17 |
+| `make test` | full test suite (133 tests, pytest -v) in a container against real PostgreSQL 17 |
 | `make lint` | ruff, ruff format, mypy --strict, import-linter boundary contracts |
 | `make bench` | benchmarks → `bench/results.json`, `bench/RESULTS.md` (several minutes) |
 | `make down` / `make clean` | stop containers / remove images |
