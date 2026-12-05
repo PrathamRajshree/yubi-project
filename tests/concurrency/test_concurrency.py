@@ -157,3 +157,47 @@ def test_concurrent_distinct_portfolios_all_succeed(conn: Any) -> None:
     results = _blast(N, fn)
     assert all(isinstance(r, BasketResult) and r.approved for r in results)
     assert _fills(conn, run) == N
+
+
+def test_schema_install_does_not_deadlock_a_running_simulation() -> None:
+    """Every run used to re-execute schema.sql (DROP/CREATE TRIGGER, CREATE INDEX IF NOT
+    EXISTS), taking table locks while another run held row locks: DeadlockDetected (audit).
+    A second process starting up must never break a run already in flight."""
+    from dataclasses import replace
+
+    from helpers import DATA
+    from portfoguard.db.conn import ensure_schema
+    from portfoguard.orchestrator.loop import RunConfig, run_simulation
+
+    cfg = RunConfig(
+        instruments=DATA / "instruments.json",
+        clients=DATA / "clients.json",
+        periods=6,
+        allocator="rogue",
+        label="schema-race",
+    )
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def runs() -> None:
+        try:
+            for seed in range(3):
+                run_simulation(replace(cfg, seed=seed))
+        except BaseException as e:  # asserted below
+            errors.append(e)
+        finally:
+            done.set()
+
+    t = threading.Thread(target=runs)
+    t.start()
+    installs = 0
+    while not done.is_set():
+        try:
+            ensure_schema()
+        except BaseException as e:  # asserted below
+            errors.append(e)
+            break
+        installs += 1
+    t.join()
+    assert installs > 0
+    assert not errors, repr(errors[0])

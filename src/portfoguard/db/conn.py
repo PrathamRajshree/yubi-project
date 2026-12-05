@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from importlib import resources
 
@@ -25,11 +26,25 @@ def connect(url: str | None = None) -> psycopg.Connection[tuple[object, ...]]:
 
 
 def ensure_schema(url: str | None = None) -> None:
+    """Install schema.sql once per version of its text.
+
+    Re-running it on every run re-created triggers, whose table locks deadlocked against runs
+    already holding row locks (see AI_LOG.md). The script's hash is recorded in schema_meta;
+    when it matches, nothing is executed and no table lock is taken.
+    """
     sql = resources.files("portfoguard.db").joinpath("schema.sql").read_text()
+    digest = hashlib.sha256(sql.encode()).hexdigest()
     with connect(url) as conn:
         conn.execute("SELECT pg_advisory_lock(%s)", (SCHEMA_LOCK,))
         try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_meta (digest text PRIMARY KEY,"
+                " installed_at timestamptz NOT NULL DEFAULT now())"
+            )
+            if conn.execute("SELECT 1 FROM schema_meta WHERE digest=%s", (digest,)).fetchone():
+                return
             conn.execute(sql.encode())  # bytes: a trusted, multi-statement script
+            conn.execute("INSERT INTO schema_meta (digest) VALUES (%s)", (digest,))
             conn.commit()
         finally:
             conn.execute("SELECT pg_advisory_unlock(%s)", (SCHEMA_LOCK,))
