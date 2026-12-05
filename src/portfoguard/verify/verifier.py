@@ -73,8 +73,11 @@ class VerifyReport:
         return {k: v for k, v in self.__dict__.items()} | {"clean": self.clean}
 
 
-def _marks(data: MarketData, period: int) -> dict[str, Decimal]:
-    day = WARMUP_DAYS + period * DAYS_PER_PERIOD
+def _day(period: int) -> int:
+    return WARMUP_DAYS + period * DAYS_PER_PERIOD
+
+
+def _marks(data: MarketData, day: int) -> dict[str, Decimal]:
     out = {}
     for j, iid in enumerate(data.ids):
         col = data.prices[: day + 1, j]
@@ -84,8 +87,7 @@ def _marks(data: MarketData, period: int) -> dict[str, Decimal]:
     return out
 
 
-def _cov(data: MarketData, period: int) -> tuple[list[str], Any]:
-    day = WARMUP_DAYS + period * DAYS_PER_PERIOD
+def _cov(data: MarketData, day: int) -> tuple[list[str], Any]:
     hist = data.prices[: day + 1]
     cols = [j for j in range(len(data.ids)) if np.any(np.isfinite(hist[:, j]) & (hist[:, j] > 0))]
     return [data.ids[j] for j in cols], annual_covariance(hist[:, cols], day)
@@ -151,13 +153,18 @@ def _month_end(
     marks_cache: dict[int, dict[str, Decimal]],
     cov_cache: dict[int, tuple[list[str], Any]],
 ) -> int:
-    """Check the holdings as they stand at the end of months checked+1..upto. Returns upto."""
+    """Check the holdings as they stand at the end of months checked+1..upto. Returns upto.
+
+    Month end is the last trading day before the next decision day, after every trade of the
+    month (decision-day rebalance and any daily-monitor cures), valued at that day's prices.
+    """
     for p in range(checked + 1, upto + 1):
-        mk = marks_cache.setdefault(p, _marks(data, p))
+        end = _day(p + 1) - 1
+        mk = marks_cache.setdefault(end, _marks(data, end))
         bad = sorted(
             k for k, v in _limit_excess(cash, qty, mk, instruments, client, p).items() if v > 0
         )
-        ids, cov = cov_cache.setdefault(p, _cov(data, p))
+        ids, cov = cov_cache.setdefault(end, _cov(data, end))
         cap2 = float(client.mandate_at(p).limits.max_vol) ** 2
         if portfolio_variance(_float_weights(cash, qty, mk), ids, cov) > cap2 + VOL_TOL:
             bad.append("vol")
@@ -209,8 +216,9 @@ def verify_run(
     for cid in sorted(clients):
         client = clients[cid]
         rows = conn.execute(
-            "SELECT seq, period, type, instrument_id, cash_delta, qty_delta, basket_id"
-            " FROM ledger_entry WHERE run_id=%s AND client_id=%s ORDER BY seq",
+            "SELECT l.seq, l.period, l.type, l.instrument_id, l.cash_delta, l.qty_delta,"
+            " l.basket_id, b.day FROM ledger_entry l LEFT JOIN basket b ON b.id=l.basket_id"
+            " WHERE l.run_id=%s AND l.client_id=%s ORDER BY l.seq",
             (run_id, cid),
         ).fetchall()
         cash = Decimal(0)
@@ -243,11 +251,13 @@ def verify_run(
                 marks_cache,
                 cov_cache,
             )
-            marks = marks_cache.setdefault(period, _marks(data, period))
+            # Each basket is judged at the prices of the day it was decided on.
+            day = int(group[0][7]) if group[0][7] is not None else _day(period)
+            marks = marks_cache.setdefault(day, _marks(data, day))
             pre = _limit_excess(cash, qty, marks, instruments, client, period)
             pre_cash, pre_qty = cash, dict(qty)
             m = client.mandate_at(period)
-            for _, _, typ, iid, cd, qd, _ in group:
+            for _, _, typ, iid, cd, qd, _, _ in group:
                 cash += cd
                 qty[iid] = qty.get(iid, 0) + int(qd)
                 ins = instruments.get(iid)
@@ -276,7 +286,7 @@ def verify_run(
                     rep.trade_induced_breaches += 1
                     rep.note(f"{cid} p{period}: trade-induced {key} {before:.6f}->{after:.6f}")
             # Volatility ceiling, from an independently computed covariance.
-            ids, cov = cov_cache.setdefault(period, _cov(data, period))
+            ids, cov = cov_cache.setdefault(day, _cov(data, day))
             cap2 = float(m.limits.max_vol) ** 2
             v_pre = portfolio_variance(_float_weights(pre_cash, pre_qty, marks), ids, cov)
             v_post = portfolio_variance(_float_weights(cash, qty, marks), ids, cov)

@@ -45,3 +45,14 @@ def test_untradable_expiring_holding_is_not_reported_as_exitable() -> None:
     state = PortfolioState(Decimal("5000.00"), {"BBB": 20})
     snap = snapshot(12, tradable={"AAA", "GOV", "SIN"})
     assert expiring_holdings(state, snap, M, INSTRUMENTS, 12) == []
+
+
+def test_cure_basket_also_exits_expiring_holdings() -> None:
+    """If the rebalance is rejected or the solver fails, the sell-only fallback still exits
+    what the calendar is about to make unsuitable."""
+    from portfoguard.agents.allocation import cure_basket
+    from portfoguard.domain.types import OrderLine, Side
+
+    state = PortfolioState(Decimal("5000.00"), {"BBB": 20, "GOV": 10})
+    lines = cure_basket(state, snapshot(12), M, INSTRUMENTS, 12)
+    assert lines == [OrderLine("BBB", Side.SELL, 20)]

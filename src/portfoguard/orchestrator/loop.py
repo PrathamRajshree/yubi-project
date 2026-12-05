@@ -21,12 +21,13 @@ import numpy as np
 
 from portfoguard.agents.allocation import (
     cure_basket,
+    expiring_holdings,
     needs_rebalance,
     size_basket,
     strategic_weights,
     target_weights,
 )
-from portfoguard.agents.market import build_snapshot
+from portfoguard.agents.market import build_day_snapshot, build_snapshot, decision_day
 from portfoguard.agents.rogue import rogue_basket
 from portfoguard.compliance.exposure import excess, nav, unsuitable_reason, violations
 from portfoguard.db.conn import connect, ensure_schema
@@ -66,6 +67,7 @@ class RunConfig:
     price_quality: PriceQuality = field(default_factory=PriceQuality)  # --prices CSV only
     label: str = "run"
     rf_annual: float = 0.06
+    daily_monitor: bool = True  # check every trading day between decisions; cure breaches
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -77,6 +79,7 @@ class RunConfig:
             "allocator": self.allocator,
             "scenarios": list(self.scenarios),
             "disabled_rules": sorted(self.disabled_rules),
+            "daily_monitor": self.daily_monitor,
         } | (
             {
                 "stale_days": self.price_quality.stale_days,
@@ -98,6 +101,13 @@ class ClientTally:
     solver_fallbacks: int = 0
     rejections_by_rule: dict[str, int] = field(default_factory=dict)
     passive_by_cause: dict[str, int] = field(default_factory=dict)
+    # Daily monitor
+    mon_checked: int = 0
+    mon_detections: int = 0  # client-days in breach before any cure that day
+    mon_cures: int = 0
+    mon_cures_approved: int = 0
+    open_since: int | None = None  # day a still-open breach was first seen
+    days_to_cure: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -167,7 +177,8 @@ def _client_period(
             else:
                 lines = size_basket(state, target, snap, DEFAULT_COSTS)
                 approved = bool(lines) and submit(lines, "rebalance")
-        if pre_v and not approved:
+        expiring = expiring_holdings(state, snap, mandate, w.instruments, p)
+        if (pre_v or expiring) and not approved:
             lines = cure_basket(state, snap, mandate, w.instruments, p)
             if lines:
                 tally.cure_baskets += 1
@@ -183,6 +194,61 @@ def _client_period(
             [(rid, client.id, p, f"{k[0]}:{k[1]}", v) for k, v in sorted(open_v.items())],
         )
     tally.uncured += len(open_v)
+
+
+def _monitor_client(
+    conn: Conn,
+    w: World,
+    client: Client,
+    period: int,
+    days: Sequence[Snapshot],
+    tally: ClientTally,
+) -> None:
+    """Daily monitor for one client between two decision days.
+
+    Each day: value the holdings at that day's snapshot (rows <= day only) and check every
+    limit. A breach gets the same deterministic sell-only cure basket as the monthly loop,
+    through the same lock, compliance kernel and audit chain. No buying happens between
+    decisions: the monitor only reduces risk. State is reloaded only after a trade.
+    """
+    mandate = client.mandate_at(period)
+    state = load_state(conn, w.run_id, client.id)
+    for snap in days:
+        tally.mon_checked += 1
+        v = violations(excess(state, snap, mandate, w.instruments, period))
+        if v:
+            tally.mon_detections += 1
+            if tally.open_since is None:
+                tally.open_since = snap.day
+            lines = cure_basket(state, snap, mandate, w.instruments, period)
+            if lines:
+                tally.mon_cures += 1
+                res = submit_basket(
+                    conn,
+                    run_id=w.run_id,
+                    client_id=client.id,
+                    period=period,
+                    purpose=f"monitor:d{snap.day}",
+                    lines=lines,
+                    snapshot=snap,
+                    mandate=mandate,
+                    instruments=w.instruments,
+                    costs=DEFAULT_COSTS,
+                    disabled_rules=w.cfg.disabled_rules,
+                )
+                tally.baskets += 1
+                if res.approved:
+                    tally.approved += 1
+                    tally.mon_cures_approved += 1
+                    state = load_state(conn, w.run_id, client.id)
+                    v = violations(excess(state, snap, mandate, w.instruments, period))
+                else:
+                    tally.rejected += 1
+                    for c in res.failed_codes:
+                        tally.rejections_by_rule[c] = tally.rejections_by_rule.get(c, 0) + 1
+        if not v and tally.open_since is not None:
+            tally.days_to_cure.append(snap.day - tally.open_since)
+            tally.open_since = None
 
 
 def _valuations(
@@ -403,6 +469,26 @@ def _run(
             else:
                 with ThreadPoolExecutor(workers) as ex:
                     list(ex.map(work, range(workers)))
+            if cfg.daily_monitor and cfg.allocator != "rogue":
+                t_m = time.perf_counter()
+                spread = w.spread.get(p, Decimal(1))
+                days = [
+                    build_day_snapshot(w.data, p, d, spread)
+                    for d in range(decision_day(p) + 1, decision_day(p + 1))
+                ]
+
+                def watch(
+                    k: int, days: list[Snapshot] = days, chunks: list[Any] = chunks, p: int = p
+                ) -> None:
+                    for _, c in chunks[k]:
+                        _monitor_client(conns[k], w, c, p, days, tallies[c.id])
+
+                if workers == 1:
+                    watch(0)
+                else:
+                    with ThreadPoolExecutor(workers) as ex:
+                        list(ex.map(watch, range(workers)))
+                timings["monitor_s"] = timings.get("monitor_s", 0.0) + time.perf_counter() - t_m
             prev = snap
         final = build_snapshot(w.data, cfg.periods)
         for _, c in order:

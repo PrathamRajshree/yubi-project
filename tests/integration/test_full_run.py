@@ -268,3 +268,42 @@ def test_killed_run_does_not_stay_running_forever() -> None:
         if proc.poll() is None:
             proc.kill()
         conn.close()
+
+
+# ---- Phase 2: daily monitoring between monthly rebalances ----
+
+
+def test_day_snapshot_reads_only_rows_up_to_its_day() -> None:
+    from portfoguard.agents.market import build_day_snapshot, decision_day
+
+    uni = load_universe(DATA / "instruments.json")
+    data = generate_market(uni, 42, 24)
+    day = decision_day(5) + 7
+    s1 = build_day_snapshot(data, 5, day)
+    assert s1.period == 5 and s1.day == day
+    future = data.prices.copy()
+    future[day + 1 :] *= 3.0
+    assert build_day_snapshot(replace(data, prices=future), 5, day) == s1
+
+
+def test_daily_monitor_cures_an_intra_month_shock() -> None:
+    """The crash lands 3 days before a decision day. Monthly-only management leaves portfolios
+    in breach at month end; the daily monitor cures through the normal compliance path."""
+    cfg = replace(BASE, scenarios=("equity_crash",), periods=12)
+    monthly = run_simulation(replace(cfg, daily_monitor=False))
+    daily = run_simulation(cfg)
+    _assert_invariants(monthly)
+    _assert_invariants(daily)
+    assert monthly["compliance"]["month_end_breaches"] > 0
+    mon = daily["monitoring"]
+    assert mon["detections"] > 0 and mon["cures_approved"] > 0
+    assert daily["compliance"]["month_end_breaches"] < monthly["compliance"]["month_end_breaches"]
+    assert mon["max_days_to_cure"] is not None and mon["max_days_to_cure"] <= 21
+    assert mon["added_cost"] > 0 and mon["added_turnover"] > 0
+
+
+def test_monitoring_report_in_base_run(base_report: dict[str, Any]) -> None:
+    mon = base_report["monitoring"]
+    assert mon["enabled"] is True
+    assert mon["client_days_checked"] == 50 * 24 * 20  # 20 days after each of the 24 decisions
+    assert "monitor_s" in base_report["timings"]

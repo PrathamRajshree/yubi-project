@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS basket (
     UNIQUE (run_id, idem_key)
 );
 CREATE INDEX IF NOT EXISTS basket_client ON basket (run_id, client_id, period);
+-- Trading day of the snapshot the basket was judged on: decision days and, for the daily
+-- monitor, days in between. The verifier values each basket at this day's prices.
+ALTER TABLE basket ADD COLUMN IF NOT EXISTS day int;
 
 CREATE TABLE IF NOT EXISTS order_line (
     id             uuid PRIMARY KEY,

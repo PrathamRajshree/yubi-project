@@ -308,7 +308,8 @@ def cure_basket(
     instruments: Mapping[str, Instrument],
     period: int,
 ) -> list[OrderLine]:
-    """Deterministic sell-only fallback that reduces every violated limit it can."""
+    """Deterministic sell-only fallback that reduces every violated limit it can, and exits
+    holdings the mandate calendar makes unsuitable at the next decision."""
     ex = violations(excess(state, snapshot, mandate, instruments, period))
     weights = current_weights(state, snapshot)
     lim = mandate.limits
@@ -341,6 +342,8 @@ def cure_basket(
             frac = 1 - (target_var / cur_var).sqrt()
             for i in weights:
                 want(i, frac)
+    for iid in expiring_holdings(state, snapshot, mandate, instruments, period):
+        want(iid, Decimal(1))
     lines = []
     for iid, frac in sorted(sell_frac.items()):
         q = state.qty(iid)

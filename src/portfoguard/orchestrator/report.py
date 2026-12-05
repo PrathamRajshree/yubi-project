@@ -130,8 +130,41 @@ def build_report(
                 "rejections_by_rule",
             )
         },
+        "monitoring": _monitoring(conn, run_id, cfg, tallies),
         "portfolio_median": {k: _median(v) for k, v in sorted(col.items()) if k != "final_nav"},
         "run_hash": run_hash,
+    }
+
+
+def _monitoring(conn: Conn, run_id: uuid.UUID, cfg: Any, tallies: Mapping[str, Any]) -> Any:
+    """Daily-monitor activity, with its cost from the fills of 'monitor:' baskets."""
+    ts = list(tallies.values())
+    days = sorted(d for t in ts for d in t.days_to_cure)
+    row = conn.execute(
+        "SELECT coalesce(sum(f.notional),0), coalesce(sum(f.cost),0) FROM fill f JOIN order_line"
+        " ol ON ol.id=f.order_line_id JOIN basket b ON b.id=ol.basket_id WHERE b.run_id=%s"
+        " AND b.purpose LIKE 'monitor:%%'",
+        (run_id,),
+    ).fetchone()
+    cap = conn.execute(
+        "SELECT coalesce(sum(capital),0) FROM client WHERE run_id=%s", (run_id,)
+    ).fetchone()
+    notional, cost = (row[0], row[1]) if row else (0, 0)
+    capital = cap[0] if cap and cap[0] else 1
+    return {
+        "enabled": bool(cfg.daily_monitor) and cfg.allocator != "rogue",
+        "client_days_checked": sum(t.mon_checked for t in ts),
+        "detections": sum(t.mon_detections for t in ts),
+        "cures": sum(t.mon_cures for t in ts),
+        "cures_approved": sum(t.mon_cures_approved for t in ts),
+        "breaches_cured": len(days),
+        "still_open_at_end": sum(1 for t in ts if t.open_since is not None),
+        "median_days_to_cure": days[len(days) // 2] if days else None,
+        "max_days_to_cure": days[-1] if days else None,
+        # Fractions of total client capital, over the whole run.
+        "added_turnover": round(float(notional / capital), 6),
+        "added_cost": round(float(cost / capital), 8),
+        "added_cost_abs": str(cost),
     }
 
 
@@ -159,6 +192,8 @@ def render(report: Mapping[str, Any]) -> str:
         f"  vol ceiling re-checked : {c['vol_ceiling_checks']} baskets,"
         f" {c['vol_ceiling_breaches']} trade-induced",
         f"  verifier clean         : {c['verifier_clean']}",
+        "DAILY MONITOR (between monthly decisions)",
+        f"  {report['monitoring']}",
         "ACTIVITY",
         f"  baskets {a['baskets']}  approved {a['approved']}  rejected {a['rejected']}"
         f"  cure {a['cure_baskets']}  solver fallbacks (held) {a['solver_fallbacks']}",

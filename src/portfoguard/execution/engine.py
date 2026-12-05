@@ -133,12 +133,22 @@ def submit_basket(
     basket_id = det_uuid(run_id, idem_key)
     with conn.transaction():
         inserted = conn.execute(
-            "INSERT INTO basket (id, run_id, client_id, period, purpose, idem_key,"
-            " payload_hash, payload, status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'pending')"
+            "INSERT INTO basket (id, run_id, client_id, period, day, purpose, idem_key,"
+            " payload_hash, payload, status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending')"
             # Untargeted: the id is derived from the key, so a racing duplicate can trip
             # basket_pkey before (run_id, idem_key). See AI_LOG.md.
             " ON CONFLICT DO NOTHING RETURNING id",
-            (basket_id, run_id, client_id, period, purpose, idem_key, payload_hash, payload),
+            (
+                basket_id,
+                run_id,
+                client_id,
+                period,
+                snapshot.day,
+                purpose,
+                idem_key,
+                payload_hash,
+                payload,
+            ),
         ).fetchone()
         if inserted is None:
             return _existing(conn, run_id, idem_key, payload_hash)

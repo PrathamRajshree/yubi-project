@@ -21,7 +21,16 @@ def decision_day(period: int) -> int:
 def build_snapshot(
     data: MarketData, period: int, spread_multiplier: Decimal = Decimal(1)
 ) -> Snapshot:
-    day = decision_day(period)
+    return build_day_snapshot(data, period, decision_day(period), spread_multiplier)
+
+
+def build_day_snapshot(
+    data: MarketData, period: int, day: int, spread_multiplier: Decimal = Decimal(1)
+) -> Snapshot:
+    """Snapshot of any trading day, labelled with the period whose mandate applies.
+
+    Used by the daily monitor between decision days; same look-ahead boundary as above.
+    """
     hist = data.prices[: day + 1]  # the look-ahead boundary: nothing after `day` is visible
     marks: dict[str, Decimal] = {}
     tradable: set[str] = set()
