@@ -133,6 +133,24 @@ def _add_run_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--periods", type=int, default=24)
 
 
+def cmd_export_prices(args: argparse.Namespace) -> int:
+    """Synthetic prices in the --prices format (day,instrument_id,close), so a user can start
+    from a valid file and edit it. repr() keeps the floats exact on the way back in."""
+    import math
+
+    from portfoguard.market.loader import generate_market, load_universe
+
+    data = generate_market(load_universe(Path(args.instruments)), args.seed, args.periods)
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+        f.write("day,instrument_id,close\n")
+        for t in range(data.n_days):
+            for j, iid in enumerate(data.ids):
+                v = float(data.prices[t, j])
+                f.write(f"{t},{iid},{'' if math.isnan(v) else repr(v)}\n")
+    print(f"wrote {args.out}: {data.n_days} days x {len(data.ids)} instruments", file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="portfoguard")
     parser.add_argument("--version", action="version", version=f"portfoguard {__version__}")
@@ -159,6 +177,15 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--seed", type=int, default=2026)
     gen.add_argument("--out", default=str(DATA / "clients.json"))
     gen.set_defaults(func=cmd_gen_clients)
+
+    exp = sub.add_parser(
+        "export-prices", help="write the seeded synthetic prices as a CSV for --prices"
+    )
+    exp.add_argument("--instruments", default=str(DATA / "instruments.json"))
+    exp.add_argument("--seed", type=int, default=42)
+    exp.add_argument("--periods", type=int, default=24)
+    exp.add_argument("--out", required=True)
+    exp.set_defaults(func=cmd_export_prices)
 
     serve = sub.add_parser("serve", help="serve API and dashboard")
     serve.add_argument("--host", default="0.0.0.0")

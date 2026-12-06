@@ -159,3 +159,17 @@ def test_price_quality_defaults_do_not_reject_stress_scenarios() -> None:
             px = scenarios.apply(names, data, clients, uni.instruments).data.prices
             cleaned = apply_price_quality(px, PriceQuality())
             assert int(np.isnan(cleaned).sum()) == int(np.isnan(px).sum()), (seed, names)
+
+
+def test_export_prices_round_trips_through_the_csv_loader(tmp_path: Path) -> None:
+    """The README's own-data example starts from `portfoguard export-prices`."""
+    import numpy as np
+
+    from portfoguard.cli import main
+    from portfoguard.market.loader import generate_market, load_prices_csv, load_universe
+
+    out = tmp_path / "prices.csv"
+    assert main(["export-prices", "--seed", "3", "--periods", "6", "--out", str(out)]) == 0
+    uni = load_universe(DATA / "instruments.json")
+    loaded = load_prices_csv(out, uni, 6)
+    assert np.array_equal(loaded.prices, generate_market(uni, 3, 6).prices, equal_nan=True)
