@@ -51,7 +51,16 @@ A modular monolith in one Python package plus PostgreSQL; full detail in `docs/A
   (marks, tradable set, 252-day covariance shrunk 20% to the diagonal) from prices dated ≤ t.
   The allocation agent turns each mandate into strategic weights (a capped water-fill over
   suitable instruments) and solves a tracking problem with SLSQP under buffered position,
-  sector, class and volatility limits. The rogue allocator replaces it with random hostile baskets.
+  sector, class and volatility limits. It never targets an instrument the mandate calendar
+  makes unsuitable at the next decision (horizon ageing), so those are exited in advance.
+  The rogue allocator replaces it with random hostile baskets.
+- **Risk can challenge.** The risk agent reviews the whole-unit basket (after rounding and cash
+  trimming) and objects if it pushes a position or group within half the allocator's buffer of
+  its cap, or volatility above 95% of the ceiling. Allocation then revises (lower vol target,
+  frozen instruments, or a partial step), at most twice; a compliance rejection triggers the
+  same bounded revision. Every message is logged (`agent_message`) and shown on the client page.
+- **Daily monitor.** Between monthly decisions every portfolio is checked each trading day on
+  a snapshot of that day; a breach gets a sell-only cure basket through the same path.
 - **The compliance kernel decides.** It imports only `domain/` and evaluates the *final*
   post-basket state (rules R00–R20, fail-closed). It runs inside the execution transaction.
 - **Execution is the only writer**: one transaction per basket under the portfolio row lock.
@@ -71,7 +80,10 @@ prices <= t ──► Market agent ──► Snapshot(t): marks, tradable set, s
 portfolio ──► valuation ──► passive breach detection (recorded)
                                       │
             Allocation agent (SLSQP tracking optimiser)  or  Rogue allocator
-                                      │  basket proposal (untrusted)
+                                      │  Proposal (untrusted)
+                                      ▼
+            Risk agent: review whole-unit basket ── objection ──► Allocation revises
+                                      │ accepted                  (at most 2 times)
                                       ▼
   ┌──────────── one PostgreSQL transaction ─────────────────────────────┐
   │ insert basket (idempotency key, ON CONFLICT DO NOTHING)             │
@@ -82,22 +94,29 @@ portfolio ──► valuation ──► passive breach detection (recorded)
   │                                          holdings, cash, audit row   │
   └──────────────────────────────── commit ─────────────────────────────┘
                                       │
-  rejected while in breach ──► deterministic sell-only cure basket (same path)
+  rejected (after revisions) while in breach or holding an expiring instrument
+                     ──► deterministic sell-only cure basket (same path)
                                       │
-            uncured breach detection ──► after the last period: independent Verifier
+            uncured breach detection
+                                      │
+  each trading day until the next decision: Daily monitor on that day's snapshot
+                     ──► breach ──► sell-only cure basket (same path)
+                                      │
+            after the last period: independent Verifier (incl. month-end breach check)
 ```
 
 ## Repository layout
 
 ```
 src/portfoguard/
-  domain/        types, Decimal money, basket effect, canonical JSON/ids (no I/O)
+  domain/        types, agent messages, Decimal money, basket effect, canonical JSON/ids (no I/O)
   quant/         factor-model price generator, covariance, metrics, SLSQP optimiser (floats live here)
   market/        input loading + validation (pydantic), client-book generator
-  agents/        market (snapshot), allocation (+ cure fallback), rogue
+  agents/        market (snapshots), allocation (+ cure fallback), risk (basket review), rogue
   compliance/    exposure maths and the kernel; imports only domain (enforced by import-linter)
   execution/     the only writer of portfolio state: one transaction per basket
-  orchestrator/  period loop, stress scenarios, report
+  orchestrator/  period loop, daily monitor, negotiation protocol, stress scenarios, report,
+                 return-gap attribution, monitor pre-screen
   verify/        independent verifier; may not import compliance, agents or execution
   db/            schema.sql (constraints, approval trigger, append-only triggers)
   api/           FastAPI /api/v1 + static dashboard
@@ -138,7 +157,10 @@ limit + 1 unit, Hypothesis property test, inputs, quant, allocation water-fill, 
 `tests/invariants/` (I6–I9 with fault injection after every write step),
 `tests/concurrency/` (64 threads: same idempotency key, competing buys, concurrent sells),
 `tests/integration/` (full runs, rogue allocator, mutation checks for disabled rules
-including the volatility rule, six scenarios, look-ahead, CSV input, out-of-sample book, API).
+including the volatility rule, six scenarios, look-ahead, CSV input, out-of-sample book, API,
+daily monitor vs monthly-only, the agent message log, attribution reconciliation, and a property
+test that the monitor's float pre-screen never hides a breach). `tests/unit/test_agents.py`
+tests the negotiation protocol with scripted agents, without a database.
 `make lint` runs ruff, ruff format, mypy --strict and the import-linter contracts.
 
 ## Benchmark methodology
@@ -156,7 +178,12 @@ BLAS threads, git SHA). It measures:
   Sharpe, drawdown and turnover for the portfolio, a monthly-rebalanced baseline and a
   buy-and-hold baseline. Baselines are frictionless and ignore horizon ageing and the
   volatility ceiling, so they are references, not compliant alternatives. Sharpe from 24
-  monthly points is descriptive only.
+  monthly points is descriptive only. 95% confidence intervals (Student-t and seeded
+  bootstrap) for the main metrics.
+- The return gap to the rebalanced baseline on seed 42, split into costs, idle cash,
+  implementation, volatility ceiling, limits and suitability, and a residual.
+- A cProfile stage split of the 500-client run, before and after the one optimisation
+  (the monitor's pre-screen), with the run hash checked identical.
 
 Run it with nothing else using the machine; numbers are from one laptop under WSL2.
 
@@ -183,7 +210,10 @@ with malformed rows, a no-look-ahead test and malformed-input tests.
 **Breach classes.** *Trade-induced*: our basket leaves a limit violated or makes a violation
 worse, enforced at zero. *Passive*: prices or the ageing horizon push a holding past a limit
 with no trade; detected at valuation and cured the same period. *Uncured*: passive breaches
-still open after trading. All three are reported; see `docs/DECISIONS.md`.
+still open after trading. All three are reported; see `docs/DECISIONS.md`. The strict reading,
+*in breach at month end* (holdings after all of a month's trades, at the month's last trading
+day, against every limit, suitability rule and the volatility ceiling), is computed by the
+verifier from the ledger and reported for every run.
 
 ## Inputs (nothing hardcoded)
 
@@ -197,6 +227,26 @@ still open after trading. All three are reported; see `docs/DECISIONS.md`.
   stale closes (`--stale-days`, default 5 identical closes in a row) and implausible one-day moves
   (`--max-jump`, default |ln ratio| 0.9). A duplicate `(day, instrument_id)` row rejects the file.
 
+## Run on your own clients, instruments and prices
+
+The image reads any file you mount. From the repository root (Linux, macOS or WSL), after
+`make run` has built the image once:
+
+```bash
+mkdir -p mydata
+cp data/instruments.json data/clients.json mydata/        # start from the samples, then edit
+docker compose run --rm -T app export-prices --seed 7 --out /dev/stdout > mydata/prices.csv
+docker compose run --rm -v "$PWD/mydata:/mydata" app run   --instruments /mydata/instruments.json --clients /mydata/clients.json   --prices /mydata/prices.csv --periods 24
+```
+
+- `instruments.json` and `clients.json` follow the sample files' schema; both are validated on
+  load (ratings 1-5, target class weights summing to exactly 1, caps within [0, 1], unknown
+  fields rejected) and a bad file stops the run with a message naming the field. The schema
+  always requires the factor parameters; with `--prices` they are not used to make prices.
+- `prices.csv` is `day,instrument_id,close`, one row per instrument per trading day, with at least
+  the 252-day warm-up plus 21 days per period. `export-prices` writes a valid file to start from.
+- Outputs: the report on stdout, `--json FILE` for the report as JSON (write it under `/mydata`).
+
 ## Determinism
 
 Same seed ⇒ same `run_hash` (a hash of the per-client audit chain heads, sorted by client id),
@@ -209,11 +259,28 @@ single-threaded BLAS, UUIDv5 ids, no wall clock in hashed data, optimiser weight
 Run the same commands from WSL2 with Docker available inside WSL. This checkout was developed
 under `/mnt/c/...` from WSL. A checkout on the Linux filesystem builds faster.
 
-## Known limitations
+## Limitations
 
-See `SUBMISSION.md` and `docs/DECISIONS.md`: the API has no authentication and is published on
-127.0.0.1 only; synthetic data only; halted assets' variance is
-understated; about 9.5% of NAV stays in cash (mandate cash targets plus weight with no suitable
-instrument, see D19); the portfolio trails both frictionless baselines on return and Sharpe
-while running lower volatility and drawdown; the verifier's covariance follows the same model
-specification as the kernel's, so it checks the implementation, not the model.
+What this is not, stated rather than hidden. Numbers are in `bench/RESULTS.md`.
+
+- **Data.** Prices are synthetic (a 3-factor model with a calm/stress regime) unless you supply a
+  CSV. No corporate actions, dividends, FX, settlement lag or tax lots.
+- **Returns.** The portfolio trails both frictionless baselines on return (the bench attributes
+  the gap to costs, cash, implementation, the volatility ceiling and limits); it runs lower
+  volatility and drawdown. Sharpe over 24 monthly points is descriptive only.
+- **Cash.** About 9% of NAV stays in cash: mandate cash targets plus weight with no suitable
+  instrument under the caps (`portfoguard diagnose-cash`).
+- **Agents.** Four roles with typed messages in one process, not independent services; risk rarely
+  objects in calm markets because the allocator already keeps buffers inside its margins.
+- **Monitoring.** Daily checks only reduce risk (sell-only cures); a breach on a halted holding
+  cannot be cured until it trades again. Month-end breaches are reported, not part of
+  `verifier clean`.
+- **Verifier.** Independent code, same author and same reading of the rules; its covariance
+  follows the same model specification as the kernel's, so it checks the implementation, not
+  the model. Halted assets' variance is understated (forward-filled prices).
+- **API.** No authentication or user identity; published on 127.0.0.1 only. The stress endpoint
+  runs one request at a time.
+- **Scale.** One process, one PostgreSQL; timings are from one laptop under WSL2. The 10x path
+  (process pool by client, work queue) is described in `SUBMISSION.md`, not built.
+- **Price filters.** A permanent level shift beyond `--max-jump` keeps an instrument untradable
+  until someone checks the feed.
