@@ -24,6 +24,12 @@ Compliance runs **inside** the execution transaction against the locked state. A
 Modular monolith. Agents communicate by immutable dataclasses through the orchestrator, never with each other.
 
 ## 3. Components
+
+Added after the self-review: `agents/risk.py` (basket review), `domain/messages.py` (typed
+messages), `orchestrator/negotiation.py` (bounded revise loop, compliance last),
+daily monitor in `orchestrator/loop.py` with `orchestrator/screen.py` + `quant/screen.py`
+(float pre-screen), `orchestrator/attribution.py` + `quant/attribution.py` (return-gap
+split). Tables added: `agent_message`; column `basket.day`. See D22-D26 in DECISIONS.md.
 | Component | In -> Out | Method / structures | Depends | On failure | Tests |
 |---|---|---|---|---|---|
 | Market agent | prices <= t -> MarketSnapshot (prices, covariance, regime flag) | log returns, 252-day window, fixed-intensity shrinkage; NumPy arrays in fixed instrument order | data | missing/stale/non-positive price: mark instrument untradable | look-ahead, PSD, bad input |

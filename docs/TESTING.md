@@ -52,3 +52,17 @@ No numbers are written anywhere until this produces them.
 | Sequential orchestrator | Postgres job queue with `SKIP LOCKED`, several workers |
 | Dashboard aggregates | per-period summary table, indexes |
 | Ledger growth | partition by run |
+
+## Added after the self-review (phases 1-4)
+
+- `tests/unit/test_horizon_exit.py`: an instrument that ages out at the next decision is neither
+  targeted nor kept, forces a rebalance, and is exited by the fallback.
+- `tests/unit/test_agents.py`: the negotiation protocol with scripted agents (risk challenge,
+  compliance rejection, bounded revisions, vetoes) and the risk agent's objection rules.
+- `tests/unit/test_screen.py`: Hypothesis property, the monitor's float pre-screen never hides a
+  breach; it defers at the exact limit, on unsuitable holdings and on missing prices.
+- `tests/unit/test_attribution.py`: the return-gap identity reconciles exactly; CIs are
+  deterministic.
+- Integration: month-end breaches measured by the verifier (0 on seed 42) and detected under a
+  disabled rule; daily monitor vs monthly-only under the equity crash; agent messages logged
+  with compliance last; screen on/off gives identical hashes; attribution reconciles on a run.
